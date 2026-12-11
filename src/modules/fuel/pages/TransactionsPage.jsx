@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Ban,
   Camera,
   CheckCircle2,
   Cpu,
@@ -27,50 +28,67 @@ import {
   TextInput,
   Textarea,
 } from '@shared/components/atoms';
-import { FormField, SearchInput, SearchableSelect } from '@shared/components/molecules';
+import { FormField, ModalOverlay, SearchInput, SearchableSelect } from '@shared/components/molecules';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '@shared/context/ConfirmContext';
 import { useToast } from '@shared/context/ToastContext';
 import {
-  SCREENING_STATUS_OPTIONS,
   SHIFT_OPTIONS,
-  TRX_TYPE_OPTIONS,
+  TRANSACTION_TYPE_OPTIONS,
+  TRANSACTION_TYPE_SHORT,
+  TRANSPORT_MODE_OPTIONS,
+  VALIDATION_STATUS_OPTIONS,
+  buildTransactionAtISO,
   daysAgoISO,
+  extractDateAndTime,
+  formatDateTime,
   formatMeter,
   formatQty,
+  getAttachmentUrl,
   getStatusBadgeVariant,
+  getTransactionSubject,
+  getTransactionSubtitle,
   nowTimeISO,
   todayISO,
 } from '../utils/format';
 
 const EMPTY_FORM = {
-  trx_type: 'OFI',
-  filling_activity: 'OFI',
-  trx_date: todayISO(),
-  jam_isi: nowTimeISO(),
+  transaction_type: 'ISSUE',
+  stock_direction: 'OUT',
+  transaction_date: todayISO(),
+  transaction_time: nowTimeISO(),
   storage_id: '',
-  target_storage_id: '',
-  unit_id: '',
-  no_unit_sap: '',
-  tech_id: '',
-  po_number: '',
-  vendor_name: '',
-  vendor_delivery_order: '',
-  qty_liters: '',
+  quantity_liters: '',
   flow_meter_start: '',
   flow_meter_end: '',
-  last_hm: '',
-  hm_km_unit: '',
-  flow_meter_foto: '',
-  hm_foto: '',
-  foto_unit: '',
-  foto_surat_jalan: '',
-  ai_flow_read: null,
-  ai_hm_read: null,
-  ai_flow_confidence: null,
-  ai_hm_confidence: null,
-  remark_flow: '',
-  fuelman_name: '',
+  // ISSUE detail
+  equipment_unit_id: '',
+  pit_location_id: '',
+  previous_hour_meter: '',
+  current_hour_meter: '',
+  equipment_operator_name: '',
+  // RECEIPT detail
+  vendor_id: '',
+  purchase_order_number: '',
+  delivery_order_number: '',
+  transport_mode: 'BARGE',
+  vessel_or_vehicle_number: '',
+  bill_of_lading_liters: '',
+  // TRANSFER detail
+  counterparty_storage_id: '',
+  transfer_reference_code: '',
+  paired_transaction_id: '',
+  // Attachments
+  flow_meter_photo: null,
+  hour_meter_photo: null,
+  delivery_order_photo: null,
+  // AI pre-readings
+  ai_flow_meter_reading: null,
+  ai_hour_meter_reading: null,
+  ai_flow_meter_confidence: null,
+  ai_hour_meter_confidence: null,
+  operator_notes: '',
+  operator_name: '',
 };
 
 export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
@@ -86,10 +104,10 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
 
   const [filters, setFilters] = useState({
     search: initialSearch,
-    trx_type: '',
+    transaction_type: '',
     storage_id: '',
     shift: '',
-    screening_status: '',
+    validation_status: '',
     start_date: daysAgoISO(13),
     end_date: todayISO(),
     page: 1,
@@ -104,6 +122,8 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
 
   const [storages, setStorages] = useState([]);
   const [units, setUnits] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [pitLocations, setPitLocations] = useState([]);
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
@@ -116,15 +136,20 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
   const [submitting, setSubmitting] = useState(false);
   const [aiBusy, setAiBusy] = useState({ flow: false, hm: false });
 
-  // Validate / Detail Modal
+  // Validate / Screening Modal
   const [valModal, setValModal] = useState(null);
   const [valForm, setValForm] = useState({
-    screening_status: 'Validated',
-    final_flow_value: '',
-    final_hm_value: '',
-    remarks_validator: '',
+    validation_status: 'VALIDATED',
+    verified_flow_meter: '',
+    verified_hour_meter: '',
+    validator_notes: '',
   });
   const [screeningBusy, setScreeningBusy] = useState(false);
+
+  // Void Modal
+  const [voidModal, setVoidModal] = useState(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidBusy, setVoidBusy] = useState(false);
 
   // Embedded Meter AI Tester Modal
   const [aiTesterOpen, setAiTesterOpen] = useState(false);
@@ -139,10 +164,14 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     Promise.all([
       apiRequest('/masters/storages', { params: { page_size: 100, active_only: true } }),
       apiRequest('/masters/units', { params: { page_size: 200, active_only: true } }),
+      apiRequest('/masters/vendors', { params: { page_size: 100, active_only: true } }),
+      apiRequest('/masters/pit-locations', { params: { page_size: 100 } }),
     ])
-      .then(([stRes, uRes]) => {
+      .then(([stRes, uRes, vRes, pRes]) => {
         setStorages(stRes.items || []);
         setUnits(uRes.items || []);
+        setVendors(vRes.items || []);
+        setPitLocations(pRes.items || []);
       })
       .catch(() => {});
   }, []);
@@ -167,13 +196,24 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
   const storageOptions = storages.map((s) => ({
     value: s.id,
     label: `${s.storage_code} — ${s.name}`,
-    description: `FM: ${formatMeter(s.current_flowmeter_reading)}`,
+    description: `FM: ${formatMeter(s.current_flow_meter)}`,
   }));
 
   const unitOptions = units.map((u) => ({
     value: u.id,
-    label: `${u.code_sap} (${u.tech_id})`,
-    description: `${u.model_name} • Last HM: ${u.last_hm}h`,
+    label: `${u.sap_code} (${u.unit_code})`,
+    description: `${u.model_name || u.technical_id} • HM: ${u.current_hour_meter}h`,
+  }));
+
+  const vendorOptions = vendors.map((v) => ({
+    value: v.id,
+    label: `${v.code} — ${v.name}`,
+  }));
+
+  const pitOptions = pitLocations.map((p) => ({
+    value: p.id,
+    label: `${p.code} — ${p.name}`,
+    description: p.area_type,
   }));
 
   const openCreateModal = () => {
@@ -181,46 +221,62 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     setEditingRow(null);
     setForm({
       ...EMPTY_FORM,
-      trx_date: todayISO(),
-      jam_isi: nowTimeISO(),
+      transaction_date: todayISO(),
+      transaction_time: nowTimeISO(),
       storage_id: defaultStorage?.id || '',
-      flow_meter_start: defaultStorage ? String(defaultStorage.current_flowmeter_reading) : '',
-      fuelman_name: user?.full_name || '',
+      flow_meter_start: defaultStorage ? String(defaultStorage.current_flow_meter) : '',
+      vendor_id: vendors[0]?.id || '',
+      operator_name: user?.full_name || '',
     });
     setFormOpen(true);
   };
 
   const openEditModal = (row) => {
+    const { date, time } = extractDateAndTime(row.transaction_at);
+    const findAtt = (type) => (row.attachments || []).find((a) => a.attachment_type === type) || null;
     setEditingRow(row);
     setForm({
       ...EMPTY_FORM,
-      trx_type: row.trx_type,
-      filling_activity: row.filling_activity,
-      trx_date: row.trx_date,
-      jam_isi: row.jam_isi,
+      transaction_type: row.transaction_type,
+      stock_direction: row.stock_direction,
+      transaction_date: date,
+      transaction_time: time,
       storage_id: row.storage_id || '',
-      target_storage_id: row.target_storage_id || '',
-      unit_id: row.unit_id || '',
-      no_unit_sap: row.no_unit_sap || '',
-      tech_id: row.tech_id || '',
-      po_number: row.po_number || '',
-      vendor_name: row.vendor_name || '',
-      vendor_delivery_order: row.vendor_delivery_order || '',
-      qty_liters: String(row.qty_liters ?? ''),
+      quantity_liters: String(row.quantity_liters ?? ''),
       flow_meter_start: row.flow_meter_start !== null ? String(row.flow_meter_start) : '',
       flow_meter_end: row.flow_meter_end !== null ? String(row.flow_meter_end) : '',
-      last_hm: row.last_hm !== null ? String(row.last_hm) : '',
-      hm_km_unit: row.hm_km_unit !== null ? String(row.hm_km_unit) : '',
-      flow_meter_foto: row.flow_meter_foto || '',
-      hm_foto: row.hm_foto || '',
-      foto_unit: row.foto_unit || '',
-      foto_surat_jalan: row.foto_surat_jalan || '',
-      ai_flow_read: row.ai_flow_read,
-      ai_hm_read: row.ai_hm_read,
-      ai_flow_confidence: row.ai_flow_confidence,
-      ai_hm_confidence: row.ai_hm_confidence,
-      remark_flow: row.remark_flow || '',
-      fuelman_name: row.fuelman_name || '',
+      equipment_unit_id: row.issue_detail?.equipment_unit_id || '',
+      pit_location_id: row.issue_detail?.pit_location_id || '',
+      previous_hour_meter:
+        row.issue_detail?.previous_hour_meter !== null && row.issue_detail?.previous_hour_meter !== undefined
+          ? String(row.issue_detail.previous_hour_meter)
+          : '',
+      current_hour_meter:
+        row.issue_detail?.current_hour_meter !== null && row.issue_detail?.current_hour_meter !== undefined
+          ? String(row.issue_detail.current_hour_meter)
+          : '',
+      equipment_operator_name: row.issue_detail?.equipment_operator_name || '',
+      vendor_id: row.receipt_detail?.vendor_id || '',
+      purchase_order_number: row.receipt_detail?.purchase_order_number || '',
+      delivery_order_number: row.receipt_detail?.delivery_order_number || '',
+      transport_mode: row.receipt_detail?.transport_mode || 'BARGE',
+      vessel_or_vehicle_number: row.receipt_detail?.vessel_or_vehicle_number || '',
+      bill_of_lading_liters:
+        row.receipt_detail?.bill_of_lading_liters !== null && row.receipt_detail?.bill_of_lading_liters !== undefined
+          ? String(row.receipt_detail.bill_of_lading_liters)
+          : '',
+      counterparty_storage_id: row.transfer_detail?.counterparty_storage_id || '',
+      transfer_reference_code: row.transfer_detail?.transfer_reference_code || '',
+      paired_transaction_id: row.transfer_detail?.paired_transaction_id || '',
+      flow_meter_photo: findAtt('FLOW_METER'),
+      hour_meter_photo: findAtt('HOUR_METER'),
+      delivery_order_photo: findAtt('DELIVERY_ORDER'),
+      ai_flow_meter_reading: row.ai_flow_meter_reading,
+      ai_hour_meter_reading: row.ai_hour_meter_reading,
+      ai_flow_meter_confidence: row.ai_flow_meter_confidence,
+      ai_hour_meter_confidence: row.ai_hour_meter_confidence,
+      operator_notes: row.operator_notes || '',
+      operator_name: row.operator_name || '',
     });
     setFormOpen(true);
   };
@@ -228,8 +284,8 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
   const handleStorageSelect = (stId) => {
     const st = storages.find((s) => s.id === stId);
     setForm((p) => {
-      const startVal = st ? st.current_flowmeter_reading : '';
-      const qtyNum = Number(p.qty_liters);
+      const startVal = st ? st.current_flow_meter : '';
+      const qtyNum = Number(p.quantity_liters);
       const endVal = st && qtyNum > 0 ? String(Number(startVal) + qtyNum) : p.flow_meter_end;
       return { ...p, storage_id: stId, flow_meter_start: String(startVal), flow_meter_end: endVal };
     });
@@ -239,10 +295,9 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     const u = units.find((item) => item.id === uId);
     setForm((p) => ({
       ...p,
-      unit_id: uId,
-      no_unit_sap: u?.code_sap || '',
-      tech_id: u?.tech_id || '',
-      last_hm: u ? String(u.last_hm) : '',
+      equipment_unit_id: uId,
+      pit_location_id: u?.default_pit_location_id || p.pit_location_id,
+      previous_hour_meter: u ? String(u.current_hour_meter) : '',
     }));
   };
 
@@ -250,8 +305,11 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     setForm((p) => {
       const startN = Number(p.flow_meter_start);
       const endN = Number(val);
-      const qtyAuto = !Number.isNaN(startN) && !Number.isNaN(endN) && endN > startN ? String(+(endN - startN).toFixed(2)) : p.qty_liters;
-      return { ...p, flow_meter_end: val, qty_liters: qtyAuto };
+      const qtyAuto =
+        !Number.isNaN(startN) && !Number.isNaN(endN) && endN > startN
+          ? String(+(endN - startN).toFixed(2))
+          : p.quantity_liters;
+      return { ...p, flow_meter_end: val, quantity_liters: qtyAuto };
     });
   };
 
@@ -263,39 +321,40 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
         p.flow_meter_start !== '' && !Number.isNaN(startN) && !Number.isNaN(qtyN) && qtyN > 0
           ? String(+(startN + qtyN).toFixed(2))
           : p.flow_meter_end;
-      return { ...p, qty_liters: val, flow_meter_end: endAuto };
+      return { ...p, quantity_liters: val, flow_meter_end: endAuto };
     });
   };
 
-  const handleUploadAndRead = async (e, category, fieldName, runAi = false) => {
+  const handleUploadAndRead = async (e, attachmentType, formField, runAi = false) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const uploaded = await apiRequest('/transactions/upload-photo', {
+      const uploaded = await apiRequest('/transactions/upload-attachment', {
         method: 'POST',
-        params: { category },
+        params: { attachment_type: attachmentType },
         body: fd,
       });
-      setForm((p) => ({ ...p, [fieldName]: uploaded.url }));
-      toast.success(`Photo uploaded (${category.toUpperCase()}).`);
+      setForm((p) => ({ ...p, [formField]: uploaded }));
+      toast.success(`Attachment uploaded (${attachmentType}).`);
 
       if (runAi && canAiRead) {
-        const key = category === 'flow' ? 'flow' : 'hm';
+        const isFlow = attachmentType === 'FLOW_METER';
+        const key = isFlow ? 'flow' : 'hm';
         setAiBusy((p) => ({ ...p, [key]: true }));
         try {
           const aiFd = new FormData();
           aiFd.append('file', file);
-          const endpoint = category === 'flow' ? '/meter-ai/read-flowmeter' : '/meter-ai/read-hm';
-          const params = category === 'hm' && form.last_hm ? { previous_hm: form.last_hm } : undefined;
+          const endpoint = isFlow ? '/meter-ai/read-flowmeter' : '/meter-ai/read-hm';
+          const params = !isFlow && form.previous_hour_meter ? { previous_hm: form.previous_hour_meter } : undefined;
           const aiRes = await apiRequest(endpoint, { method: 'POST', params, body: aiFd });
           if (aiRes.success && aiRes.extracted_value !== null && aiRes.extracted_value !== undefined) {
-            if (category === 'flow') {
+            if (isFlow) {
               setForm((p) => ({
                 ...p,
-                ai_flow_read: aiRes.extracted_value,
-                ai_flow_confidence: aiRes.confidence || 0,
+                ai_flow_meter_reading: aiRes.extracted_value,
+                ai_flow_meter_confidence: aiRes.confidence || 0,
                 flow_meter_end: p.flow_meter_end || String(aiRes.extracted_value),
               }));
               toast.success(
@@ -304,16 +363,16 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
             } else {
               setForm((p) => ({
                 ...p,
-                ai_hm_read: aiRes.extracted_value,
-                ai_hm_confidence: aiRes.recognition_confidence || 0,
-                hm_km_unit: p.hm_km_unit || String(aiRes.extracted_value),
+                ai_hour_meter_reading: aiRes.extracted_value,
+                ai_hour_meter_confidence: aiRes.recognition_confidence || 0,
+                current_hour_meter: p.current_hour_meter || String(aiRes.extracted_value),
               }));
               toast.success(
                 `AI HM Read: ${aiRes.extracted_value} h (${Math.round((aiRes.recognition_confidence || 0) * 100)}% conf • ${aiRes.latency_ms}ms)`
               );
             }
           } else {
-            toast.info(aiRes.message || `AI could not read ${category.toUpperCase()} digits clearly — manual entry ready.`);
+            toast.info(aiRes.message || `AI could not read ${attachmentType} clearly — manual entry ready.`);
           }
         } catch (aiErr) {
           toast.error(aiErr.message || 'AI meter read failed.');
@@ -322,7 +381,7 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
         }
       }
     } catch (err) {
-      toast.error(err.message || 'Failed to upload photo.');
+      toast.error(err.message || 'Failed to upload attachment.');
     }
   };
 
@@ -330,41 +389,76 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const payload = {
-        trx_type: form.trx_type,
-        filling_activity: form.filling_activity || form.trx_type,
-        trx_date: form.trx_date,
-        jam_isi: form.jam_isi,
-        storage_id: form.storage_id || null,
-        target_storage_id: form.target_storage_id || null,
-        unit_id: form.unit_id || null,
-        no_unit_sap: form.no_unit_sap || form.po_number || '',
-        tech_id: form.tech_id || form.vendor_name || '',
-        po_number: form.po_number || null,
-        vendor_name: form.vendor_name || null,
-        vendor_delivery_order: form.vendor_delivery_order || null,
-        qty_liters: Number(form.qty_liters),
+      const attachments = [form.flow_meter_photo, form.hour_meter_photo, form.delivery_order_photo]
+        .filter((a) => a && a.file_url)
+        .map((a) => ({
+          attachment_type: a.attachment_type,
+          file_url: a.file_url,
+          file_name: a.file_name || null,
+          mime_type: a.mime_type || null,
+          file_size_bytes: a.file_size_bytes || null,
+        }));
+
+      const issue_detail =
+        form.transaction_type === 'ISSUE'
+          ? {
+              equipment_unit_id: form.equipment_unit_id,
+              pit_location_id: form.pit_location_id || null,
+              previous_hour_meter: form.previous_hour_meter !== '' ? Number(form.previous_hour_meter) : null,
+              current_hour_meter: form.current_hour_meter !== '' ? Number(form.current_hour_meter) : null,
+              equipment_operator_name: form.equipment_operator_name || null,
+            }
+          : null;
+
+      const receipt_detail =
+        form.transaction_type === 'RECEIPT'
+          ? {
+              vendor_id: form.vendor_id,
+              purchase_order_number: form.purchase_order_number || null,
+              delivery_order_number: form.delivery_order_number || null,
+              transport_mode: form.transport_mode || 'BARGE',
+              vessel_or_vehicle_number: form.vessel_or_vehicle_number || null,
+              bill_of_lading_liters: form.bill_of_lading_liters !== '' ? Number(form.bill_of_lading_liters) : null,
+            }
+          : null;
+
+      const transfer_detail =
+        form.transaction_type === 'TRANSFER_IN' || form.transaction_type === 'TRANSFER_OUT'
+          ? {
+              counterparty_storage_id: form.counterparty_storage_id,
+              transfer_reference_code: form.transfer_reference_code || null,
+              paired_transaction_id: form.paired_transaction_id || null,
+            }
+          : null;
+
+      const basePayload = {
+        transaction_at: buildTransactionAtISO(form.transaction_date, form.transaction_time),
+        quantity_liters: Number(form.quantity_liters),
         flow_meter_start: form.flow_meter_start !== '' ? Number(form.flow_meter_start) : null,
         flow_meter_end: form.flow_meter_end !== '' ? Number(form.flow_meter_end) : null,
-        last_hm: form.last_hm !== '' ? Number(form.last_hm) : null,
-        hm_km_unit: form.hm_km_unit !== '' ? Number(form.hm_km_unit) : null,
-        flow_meter_foto: form.flow_meter_foto || null,
-        hm_foto: form.hm_foto || null,
-        foto_unit: form.foto_unit || null,
-        foto_surat_jalan: form.foto_surat_jalan || null,
-        ai_flow_read: form.ai_flow_read,
-        ai_hm_read: form.ai_hm_read,
-        ai_flow_confidence: form.ai_flow_confidence,
-        ai_hm_confidence: form.ai_hm_confidence,
-        remark_flow: form.remark_flow || null,
-        fuelman_name: form.fuelman_name || user?.full_name || 'Fuelman',
+        operator_notes: form.operator_notes || null,
+        operator_name: form.operator_name || user?.full_name || 'Operator',
+        issue_detail,
+        receipt_detail,
+        transfer_detail,
+        attachments,
       };
 
       if (editingRow) {
-        await apiRequest(`/transactions/${editingRow.id}`, { method: 'PATCH', body: payload });
+        await apiRequest(`/transactions/${editingRow.id}`, { method: 'PATCH', body: basePayload });
         toast.success(`Transaction ${editingRow.transaction_code} updated.`);
       } else {
-        const created = await apiRequest('/transactions', { method: 'POST', body: payload });
+        const createPayload = {
+          ...basePayload,
+          transaction_type: form.transaction_type,
+          stock_direction: form.transaction_type === 'ADJUSTMENT' ? form.stock_direction : null,
+          storage_id: form.storage_id,
+          ai_flow_meter_reading: form.ai_flow_meter_reading,
+          ai_hour_meter_reading: form.ai_hour_meter_reading,
+          ai_flow_meter_confidence: form.ai_flow_meter_confidence,
+          ai_hour_meter_confidence: form.ai_hour_meter_confidence,
+        };
+        const created = await apiRequest('/transactions', { method: 'POST', body: createPayload });
         toast.success(`Transaction ${created.transaction_code} created.`);
       }
       setFormOpen(false);
@@ -379,10 +473,10 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
   const openValidateModal = (row) => {
     setValModal(row);
     setValForm({
-      screening_status: row.screening_status === 'Pending' ? 'Validated' : row.screening_status,
-      final_flow_value: row.final_flow_value ?? row.flow_meter_end ?? '',
-      final_hm_value: row.final_hm_value ?? row.hm_km_unit ?? '',
-      remarks_validator: row.remarks_validator || '',
+      validation_status: row.validation_status === 'PENDING' ? 'VALIDATED' : row.validation_status,
+      verified_flow_meter: row.verified_flow_meter ?? row.flow_meter_end ?? '',
+      verified_hour_meter: row.verified_hour_meter ?? row.issue_detail?.current_hour_meter ?? '',
+      validator_notes: row.validator_notes || '',
     });
   };
 
@@ -391,7 +485,7 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     try {
       const res = await apiRequest(`/transactions/${row.id}/ai-screen`, { method: 'POST' });
       setValModal(res.transaction);
-      toast.success(`AI Screening completed (${res.screening_log.latency_ms}ms) — Status: ${res.transaction.screening_status}`);
+      toast.success(`AI Screening completed (${res.screening_log.latency_ms}ms) — Status: ${res.transaction.validation_status}`);
       loadRows();
     } catch (err) {
       toast.error(err.message || 'AI Screening failed.');
@@ -406,13 +500,13 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
       await apiRequest(`/transactions/${valModal.id}/validate`, {
         method: 'POST',
         body: {
-          screening_status: valForm.screening_status,
-          final_flow_value: valForm.final_flow_value !== '' ? Number(valForm.final_flow_value) : null,
-          final_hm_value: valForm.final_hm_value !== '' ? Number(valForm.final_hm_value) : null,
-          remarks_validator: valForm.remarks_validator || null,
+          validation_status: valForm.validation_status,
+          verified_flow_meter: valForm.verified_flow_meter !== '' ? Number(valForm.verified_flow_meter) : null,
+          verified_hour_meter: valForm.verified_hour_meter !== '' ? Number(valForm.verified_hour_meter) : null,
+          validator_notes: valForm.validator_notes || null,
         },
       });
-      toast.success(`Transaction ${valModal.transaction_code} marked as ${valForm.screening_status}.`);
+      toast.success(`Transaction ${valModal.transaction_code} marked as ${valForm.validation_status}.`);
       setValModal(null);
       loadRows();
     } catch (err) {
@@ -420,10 +514,30 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
     }
   };
 
+  const handleSubmitVoid = async (e) => {
+    e.preventDefault();
+    if (!voidModal || !voidReason.trim()) return;
+    setVoidBusy(true);
+    try {
+      await apiRequest(`/transactions/${voidModal.id}/void`, {
+        method: 'POST',
+        body: { void_reason: voidReason.trim() },
+      });
+      toast.success(`Transaction ${voidModal.transaction_code} voided & ledger reversed.`);
+      setVoidModal(null);
+      setVoidReason('');
+      loadRows();
+    } catch (err) {
+      toast.error(err.message || 'Failed to void transaction.');
+    } finally {
+      setVoidBusy(false);
+    }
+  };
+
   const handleDelete = async (row) => {
     const ok = await confirm({
       title: `Delete ${row.transaction_code}?`,
-      message: `Remove ${row.trx_type} (${formatQty(row.qty_liters, 'L')}) permanently?`,
+      message: `Permanently remove ${row.transaction_type} (${formatQty(row.quantity_liters, 'L')})? Consider using Void to preserve ledger audit history.`,
       confirmLabel: 'Delete',
       variant: 'danger',
     });
@@ -441,7 +555,7 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
   const handleBulkDelete = async () => {
     const ok = await confirm({
       title: `Delete ${selectedIds.length} Selected Transactions?`,
-      message: 'This action permanently deletes the selected fuel records.',
+      message: 'This action permanently deletes the selected fuel records and their ledger entries.',
       confirmLabel: `Delete (${selectedIds.length})`,
       variant: 'danger',
     });
@@ -489,6 +603,8 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
   };
 
   const allSelected = rows.length > 0 && rows.every((r) => selectedIds.includes(r.id));
+  const valFlowPhoto = valModal ? getAttachmentUrl(valModal, 'FLOW_METER') : null;
+  const valHmPhoto = valModal ? getAttachmentUrl(valModal, 'HOUR_METER') : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -499,7 +615,7 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
             <SearchInput
               value={filters.search}
               onChange={(val) => setFilters((p) => ({ ...p, search: val, page: 1 }))}
-              placeholder="Search code, Unit SAP, Vendor, Fuelman..."
+              placeholder="Search code, Unit SAP, Vendor, PO, Operator..."
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -514,10 +630,10 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               onClick={() =>
                 downloadCsv('/transactions/export/csv', {
                   params: {
-                    trx_type: filters.trx_type,
+                    transaction_type: filters.transaction_type,
                     storage_id: filters.storage_id,
                     shift: filters.shift,
-                    screening_status: filters.screening_status,
+                    validation_status: filters.validation_status,
                     start_date: filters.start_date,
                     end_date: filters.end_date,
                   },
@@ -550,11 +666,11 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               onChange={(e) => setFilters((p) => ({ ...p, end_date: e.target.value, page: 1 }))}
             />
           </FormField>
-          <FormField label="TRX Type">
+          <FormField label="Transaction Type">
             <SearchableSelect
-              options={[{ value: '', label: 'All Types' }, ...TRX_TYPE_OPTIONS]}
-              value={filters.trx_type}
-              onChange={(val) => setFilters((p) => ({ ...p, trx_type: val, page: 1 }))}
+              options={[{ value: '', label: 'All Types' }, ...TRANSACTION_TYPE_OPTIONS]}
+              value={filters.transaction_type}
+              onChange={(val) => setFilters((p) => ({ ...p, transaction_type: val, page: 1 }))}
               placeholder="All Types"
             />
           </FormField>
@@ -566,11 +682,11 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               placeholder="All Storages"
             />
           </FormField>
-          <FormField label="Screening">
+          <FormField label="Validation">
             <SearchableSelect
-              options={SCREENING_STATUS_OPTIONS}
-              value={filters.screening_status}
-              onChange={(val) => setFilters((p) => ({ ...p, screening_status: val, page: 1 }))}
+              options={VALIDATION_STATUS_OPTIONS}
+              value={filters.validation_status}
+              onChange={(val) => setFilters((p) => ({ ...p, validation_status: val, page: 1 }))}
               placeholder="All Statuses"
             />
           </FormField>
@@ -619,14 +735,14 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                     />
                   </th>
                 )}
-                <th className="p-3">TRX Code &amp; Time</th>
+                <th className="p-3">Code &amp; Timestamp</th>
                 <th className="p-3">Type</th>
                 <th className="p-3">Storage</th>
-                <th className="p-3">Unit / Vendor / Target</th>
+                <th className="p-3">Unit / Vendor / Counterparty</th>
                 <th className="p-3 text-right">Qty (L)</th>
                 <th className="p-3 text-right">Flowmeter (Start &rarr; End)</th>
                 <th className="p-3 text-right">HM &amp; L/HM</th>
-                <th className="p-3">AI Screening</th>
+                <th className="p-3">Validation</th>
                 <th className="p-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -644,124 +760,141 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
-                  <tr key={r.id} className="hover:bg-sky-tint/40">
-                    {canDelete && (
+                rows.map((r) => {
+                  const isVoided = r.lifecycle_status === 'VOIDED';
+                  return (
+                    <tr key={r.id} className={isVoided ? 'opacity-60 bg-danger-soft/20' : 'hover:bg-sky-tint/40'}>
+                      {canDelete && (
+                        <td className="p-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(r.id)}
+                            onChange={(e) =>
+                              setSelectedIds((p) =>
+                                e.target.checked ? [...p, r.id] : p.filter((id) => id !== r.id)
+                              )
+                            }
+                          />
+                        </td>
+                      )}
                       <td className="p-3">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(r.id)}
-                          onChange={(e) =>
-                            setSelectedIds((p) =>
-                              e.target.checked ? [...p, r.id] : p.filter((id) => id !== r.id)
-                            )
-                          }
-                        />
-                      </td>
-                    )}
-                    <td className="p-3">
-                      <div className="font-mono font-bold text-[12px] text-ink">{r.transaction_code}</div>
-                      <div className="text-[11px] text-ink-muted">
-                        {r.trx_date} {r.jam_isi} &bull; {r.shift} &bull; {r.fuelman_name}
-                      </div>
-                    </td>
-                    <td className="p-3">
-                      <Badge variant={getStatusBadgeVariant(r.trx_type)}>{r.trx_type}</Badge>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-bold text-ink">{r.location_code}</div>
-                      <div className="text-[11px] text-ink-muted">{r.gas_station}</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-bold text-ink">
-                        {r.trx_type === 'GRV'
-                          ? r.vendor_name || r.tech_id
-                          : r.trx_type === 'OFI'
-                            ? r.no_unit_sap
-                            : r.target_location_code || r.tech_id}
-                      </div>
-                      <div className="text-[11px] text-ink-muted">
-                        {r.trx_type === 'GRV' ? `PO: ${r.po_number || '-'}` : r.tech_id}
-                      </div>
-                    </td>
-                    <td className="p-3 text-right font-mono font-bold tabular-nums text-brand">
-                      {formatQty(r.qty_liters)}
-                    </td>
-                    <td className="p-3 text-right font-mono text-[12px] tabular-nums">
-                      <div>
-                        {formatMeter(r.flow_meter_start)} &rarr; <strong>{formatMeter(r.flow_meter_end)}</strong>
-                      </div>
-                      {r.ai_flow_read !== null && (
-                        <div className={r.flow_status === 'MISMATCH' ? 'text-danger font-bold' : 'text-sky-hover'}>
-                          AI: {formatMeter(r.ai_flow_read)} ({r.flow_status})
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-[12px] text-ink">{r.transaction_code}</span>
+                          {isVoided && <Badge variant="danger">VOIDED</Badge>}
                         </div>
-                      )}
-                    </td>
-                    <td className="p-3 text-right font-mono text-[12px] tabular-nums">
-                      {r.trx_type === 'OFI' ? (
-                        <>
-                          <div>
-                            {formatMeter(r.hm_km_unit)} h{' '}
-                            {r.hm_delta !== null && (
-                              <span className={r.hm_delta < 0 ? 'text-danger font-bold' : 'text-ink-muted'}>
-                                ({r.hm_delta >= 0 ? '+' : ''}{r.hm_delta}h)
-                              </span>
-                            )}
+                        <div className="text-[11px] text-ink-muted">
+                          {formatDateTime(r.transaction_at)} &bull; {r.shift} &bull; {r.operator_name}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge variant={getStatusBadgeVariant(r.transaction_type)}>
+                            {TRANSACTION_TYPE_SHORT[r.transaction_type] || r.transaction_type}
+                          </Badge>
+                          <span className="text-[10px] font-mono text-ink-muted">{r.stock_direction}</span>
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-bold text-ink">{r.storage_code}</div>
+                        <div className="text-[11px] text-ink-muted">{r.fuel_type_code || r.site_code}</div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-bold text-ink">{getTransactionSubject(r)}</div>
+                        <div className="text-[11px] text-ink-muted">{getTransactionSubtitle(r)}</div>
+                      </td>
+                      <td className="p-3 text-right font-mono font-bold tabular-nums text-brand">
+                        {formatQty(r.quantity_liters)}
+                      </td>
+                      <td className="p-3 text-right font-mono text-[12px] tabular-nums">
+                        <div>
+                          {formatMeter(r.flow_meter_start)} &rarr; <strong>{formatMeter(r.flow_meter_end)}</strong>
+                        </div>
+                        {r.ai_flow_meter_reading !== null && (
+                          <div className={r.flow_meter_match_status === 'MISMATCH' ? 'text-danger font-bold' : 'text-sky-hover'}>
+                            AI: {formatMeter(r.ai_flow_meter_reading)} ({r.flow_meter_match_status})
                           </div>
-                          {r.fuel_rate_l_per_hm !== null && (
-                            <div className="text-ink-muted">{r.fuel_rate_l_per_hm} L/HM</div>
+                        )}
+                      </td>
+                      <td className="p-3 text-right font-mono text-[12px] tabular-nums">
+                        {r.issue_detail ? (
+                          <>
+                            <div>
+                              {formatMeter(r.issue_detail.current_hour_meter)} h{' '}
+                              {r.issue_detail.hour_meter_delta !== null && (
+                                <span className={r.issue_detail.hour_meter_delta < 0 ? 'text-danger font-bold' : 'text-ink-muted'}>
+                                  ({r.issue_detail.hour_meter_delta >= 0 ? '+' : ''}
+                                  {r.issue_detail.hour_meter_delta}h)
+                                </span>
+                              )}
+                            </div>
+                            {r.issue_detail.fuel_rate_l_per_hm !== null && (
+                              <div className="text-ink-muted">{r.issue_detail.fuel_rate_l_per_hm} L/HM</div>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-ink-muted">—</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-col gap-1 items-start">
+                          <Badge variant={getStatusBadgeVariant(r.validation_status)}>{r.validation_status}</Badge>
+                          {(r.attachments || []).length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-brand font-semibold">
+                              <Camera className="w-3 h-3" /> {r.attachments.length} File(s)
+                            </span>
                           )}
-                        </>
-                      ) : (
-                        <span className="text-ink-muted">—</span>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <div className="flex flex-col gap-1 items-start">
-                        <Badge variant={getStatusBadgeVariant(r.screening_status)}>{r.screening_status}</Badge>
-                        {(r.flow_meter_foto || r.hm_foto) && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-brand font-semibold">
-                            <Camera className="w-3 h-3" /> Photo Attached
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        {canValidate && (
-                          <button
-                            type="button"
-                            onClick={() => openValidateModal(r)}
-                            title="Screen & Validate"
-                            className="bg-sky-tint text-brand p-1.5 hover:bg-sky-soft cursor-pointer"
-                          >
-                            <ShieldCheck className="w-4 h-4" />
-                          </button>
-                        )}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(r)}
-                            title="Edit"
-                            className="bg-canvas text-ink p-1.5 hover:bg-sky-tint cursor-pointer"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                        )}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(r)}
-                            title="Delete"
-                            className="bg-canvas text-danger p-1.5 hover:bg-danger-soft cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        </div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canValidate && !isVoided && (
+                            <button
+                              type="button"
+                              onClick={() => openValidateModal(r)}
+                              title="Screen & Validate"
+                              className="bg-sky-tint text-brand p-1.5 hover:bg-sky-soft cursor-pointer"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canEdit && !isVoided && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(r)}
+                              title="Edit"
+                              className="bg-canvas text-ink p-1.5 hover:bg-sky-tint cursor-pointer"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && !isVoided && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVoidModal(r);
+                                setVoidReason('');
+                              }}
+                              title="Void Transaction (Ledger Reversal)"
+                              className="bg-canvas text-danger p-1.5 hover:bg-danger-soft cursor-pointer"
+                            >
+                              <Ban className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(r)}
+                              title="Delete Permanently"
+                              className="bg-canvas text-ink-muted p-1.5 hover:bg-danger-soft hover:text-danger cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -795,15 +928,15 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
 
       {/* CREATE / EDIT FUEL TRANSACTION MODAL */}
       {formOpen && (
-        <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
-          <Surface elevation="lg" className="w-full max-w-[820px] max-h-[92vh] overflow-y-auto p-6 flex flex-col gap-5">
+        <ModalOverlay onClose={() => setFormOpen(false)}>
+          <Surface elevation="lg" className="w-full max-w-[840px] max-h-[92vh] overflow-y-auto p-6 flex flex-col gap-5">
             <div className="flex items-center justify-between">
               <div>
                 <Heading as="h2" size="lg">
-                  {editingRow ? `Edit ${editingRow.transaction_code}` : 'New FIMCS Fuel Transaction'}
+                  {editingRow ? `Edit ${editingRow.transaction_code}` : 'New Fuel Transaction'}
                 </Heading>
                 <Text size="sm" tone="muted">
-                  Record OFI, GRV, TFI, or TFO with Flowmeter continuity, HM reading &amp; instant AI Meter OCR
+                  Record normalized ISSUE, RECEIPT, TRANSFER, or ADJUSTMENT movements with Flowmeter continuity &amp; AI OCR
                 </Text>
               </div>
               <Button variant="white" size="icon" onClick={() => setFormOpen(false)}>
@@ -815,88 +948,154 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <FormField label="Transaction Type" required>
                   <SearchableSelect
-                    options={TRX_TYPE_OPTIONS}
-                    value={form.trx_type}
-                    onChange={(val) => setForm((p) => ({ ...p, trx_type: val, filling_activity: val }))}
+                    options={TRANSACTION_TYPE_OPTIONS}
+                    value={form.transaction_type}
+                    onChange={(val) =>
+                      setForm((p) => ({
+                        ...p,
+                        transaction_type: val,
+                        stock_direction: val === 'RECEIPT' || val === 'TRANSFER_IN' ? 'IN' : 'OUT',
+                      }))
+                    }
                     disabled={Boolean(editingRow)}
                   />
                 </FormField>
                 <FormField label="Date" required>
                   <DateInput
-                    value={form.trx_date}
-                    onChange={(e) => setForm((p) => ({ ...p, trx_date: e.target.value }))}
+                    value={form.transaction_date}
+                    onChange={(e) => setForm((p) => ({ ...p, transaction_date: e.target.value }))}
                     required
                   />
                 </FormField>
                 <FormField label="Time (HH:MM)" required>
                   <TextInput
                     type="time"
-                    value={form.jam_isi}
-                    onChange={(e) => setForm((p) => ({ ...p, jam_isi: e.target.value }))}
+                    value={form.transaction_time}
+                    onChange={(e) => setForm((p) => ({ ...p, transaction_time: e.target.value }))}
                     required
                   />
                 </FormField>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label={form.trx_type === 'TFI' ? 'Receiving Storage Tank' : 'Source Storage Tank'} required>
+                <FormField
+                  label={
+                    form.transaction_type === 'RECEIPT' || form.transaction_type === 'TRANSFER_IN'
+                      ? 'Receiving Storage Tank'
+                      : 'Source Storage Tank'
+                  }
+                  required
+                >
                   <SearchableSelect
                     options={storageOptions}
                     value={form.storage_id}
                     onChange={handleStorageSelect}
                     placeholder="Select Storage Tank"
+                    disabled={Boolean(editingRow)}
                   />
                 </FormField>
 
-                {form.trx_type === 'OFI' && (
-                  <FormField label="Fleet Unit (SAP Code)" required>
+                {form.transaction_type === 'ISSUE' && (
+                  <FormField label="Equipment Unit (SAP Code)" required>
                     <SearchableSelect
                       options={unitOptions}
-                      value={form.unit_id}
+                      value={form.equipment_unit_id}
                       onChange={handleUnitSelect}
                       placeholder="Select Heavy Equipment / Support Unit"
                     />
                   </FormField>
                 )}
 
-                {(form.trx_type === 'TFI' || form.trx_type === 'TFO') && (
-                  <FormField label={form.trx_type === 'TFO' ? 'Target Storage Tank' : 'Origin Storage Tank'}>
+                {(form.transaction_type === 'TRANSFER_IN' || form.transaction_type === 'TRANSFER_OUT') && (
+                  <FormField
+                    label={form.transaction_type === 'TRANSFER_OUT' ? 'Destination Storage Tank' : 'Origin Storage Tank'}
+                    required
+                  >
                     <SearchableSelect
-                      options={storageOptions}
-                      value={form.target_storage_id}
-                      onChange={(val) => setForm((p) => ({ ...p, target_storage_id: val }))}
-                      placeholder="Select Counterpart Storage"
+                      options={storageOptions.filter((s) => s.value !== form.storage_id)}
+                      value={form.counterparty_storage_id}
+                      onChange={(val) => setForm((p) => ({ ...p, counterparty_storage_id: val }))}
+                      placeholder="Select Counterparty Storage"
                     />
                   </FormField>
                 )}
 
-                {form.trx_type === 'GRV' && (
-                  <FormField label="Vendor / Supplier Name" required>
-                    <TextInput
-                      value={form.vendor_name}
-                      onChange={(e) => setForm((p) => ({ ...p, vendor_name: e.target.value }))}
-                      placeholder="e.g. PT. AKR Corporindo Tbk"
-                      required
+                {form.transaction_type === 'RECEIPT' && (
+                  <FormField label="Approved Vendor / Supplier" required>
+                    <SearchableSelect
+                      options={vendorOptions}
+                      value={form.vendor_id}
+                      onChange={(val) => setForm((p) => ({ ...p, vendor_id: val }))}
+                      placeholder="Select Vendor"
+                    />
+                  </FormField>
+                )}
+
+                {form.transaction_type === 'ADJUSTMENT' && (
+                  <FormField label="Adjustment Direction" required>
+                    <SearchableSelect
+                      options={[
+                        { value: 'IN', label: 'IN — Stock Gain (+)' },
+                        { value: 'OUT', label: 'OUT — Stock Loss (-)' },
+                      ]}
+                      value={form.stock_direction}
+                      onChange={(val) => setForm((p) => ({ ...p, stock_direction: val }))}
                     />
                   </FormField>
                 )}
               </div>
 
-              {form.trx_type === 'GRV' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* RECEIPT specific fields */}
+              {form.transaction_type === 'RECEIPT' && (
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                   <FormField label="PO Number" required>
                     <TextInput
-                      value={form.po_number}
-                      onChange={(e) => setForm((p) => ({ ...p, po_number: e.target.value }))}
+                      value={form.purchase_order_number}
+                      onChange={(e) => setForm((p) => ({ ...p, purchase_order_number: e.target.value }))}
                       placeholder="PO-32000116"
                       required
                     />
                   </FormField>
-                  <FormField label="Delivery Order (Surat Jalan)">
+                  <FormField label="Delivery Order No.">
                     <TextInput
-                      value={form.vendor_delivery_order}
-                      onChange={(e) => setForm((p) => ({ ...p, vendor_delivery_order: e.target.value }))}
+                      value={form.delivery_order_number}
+                      onChange={(e) => setForm((p) => ({ ...p, delivery_order_number: e.target.value }))}
                       placeholder="DO-BARGE-01"
+                    />
+                  </FormField>
+                  <FormField label="Transport Mode">
+                    <SearchableSelect
+                      options={TRANSPORT_MODE_OPTIONS}
+                      value={form.transport_mode}
+                      onChange={(val) => setForm((p) => ({ ...p, transport_mode: val }))}
+                    />
+                  </FormField>
+                  <FormField label="Bill of Lading (L)">
+                    <NumberInput
+                      value={form.bill_of_lading_liters}
+                      onChange={(e) => setForm((p) => ({ ...p, bill_of_lading_liters: e.target.value }))}
+                      placeholder="e.g. 60000"
+                    />
+                  </FormField>
+                </div>
+              )}
+
+              {/* TRANSFER specific reference */}
+              {(form.transaction_type === 'TRANSFER_IN' || form.transaction_type === 'TRANSFER_OUT') && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormField label="Transfer Reference Code">
+                    <TextInput
+                      value={form.transfer_reference_code}
+                      onChange={(e) => setForm((p) => ({ ...p, transfer_reference_code: e.target.value }))}
+                      placeholder="Auto-generated if blank (e.g. TRF-20261211-A)"
+                    />
+                  </FormField>
+                  <FormField label="Pit Location">
+                    <SearchableSelect
+                      options={pitOptions}
+                      value={form.pit_location_id}
+                      onChange={(val) => setForm((p) => ({ ...p, pit_location_id: val }))}
+                      placeholder="Optional Area"
                     />
                   </FormField>
                 </div>
@@ -920,7 +1119,7 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                 </FormField>
                 <FormField label="Fuel Volume (Liters)" required>
                   <NumberInput
-                    value={form.qty_liters}
+                    value={form.quantity_liters}
                     onChange={(e) => handleQtyChange(e.target.value)}
                     placeholder="680"
                     required
@@ -928,30 +1127,38 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                 </FormField>
               </div>
 
-              {/* Hour Meter (OFI only) */}
-              {form.trx_type === 'OFI' && (
-                <div className="bg-sky-tint p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Hour Meter (ISSUE only) */}
+              {form.transaction_type === 'ISSUE' && (
+                <div className="bg-sky-tint p-4 grid grid-cols-1 sm:grid-cols-4 gap-4">
                   <FormField label="Previous HM (h)">
                     <NumberInput
-                      value={form.last_hm}
-                      onChange={(e) => setForm((p) => ({ ...p, last_hm: e.target.value }))}
+                      value={form.previous_hour_meter}
+                      onChange={(e) => setForm((p) => ({ ...p, previous_hour_meter: e.target.value }))}
                     />
                   </FormField>
                   <FormField label="Current HM (h)">
                     <NumberInput
-                      value={form.hm_km_unit}
-                      onChange={(e) => setForm((p) => ({ ...p, hm_km_unit: e.target.value }))}
+                      value={form.current_hour_meter}
+                      onChange={(e) => setForm((p) => ({ ...p, current_hour_meter: e.target.value }))}
                       placeholder="e.g. 18430"
+                    />
+                  </FormField>
+                  <FormField label="Pit Location">
+                    <SearchableSelect
+                      options={pitOptions}
+                      value={form.pit_location_id}
+                      onChange={(val) => setForm((p) => ({ ...p, pit_location_id: val }))}
+                      placeholder="Auto from unit"
                     />
                   </FormField>
                   <div className="flex flex-col justify-end pb-2 text-[12px]">
                     <span className="text-ink-muted font-bold">Auto Delta &amp; Rate</span>
                     <span className="font-mono font-bold text-brand">
-                      {form.hm_km_unit && form.last_hm
-                        ? `${(Number(form.hm_km_unit) - Number(form.last_hm)).toFixed(1)} h`
+                      {form.current_hour_meter && form.previous_hour_meter
+                        ? `${(Number(form.current_hour_meter) - Number(form.previous_hour_meter)).toFixed(1)} h`
                         : '—'}
-                      {form.qty_liters && Number(form.hm_km_unit) > Number(form.last_hm)
-                        ? ` • ${(Number(form.qty_liters) / (Number(form.hm_km_unit) - Number(form.last_hm))).toFixed(1)} L/HM`
+                      {form.quantity_liters && Number(form.current_hour_meter) > Number(form.previous_hour_meter)
+                        ? ` • ${(Number(form.quantity_liters) / (Number(form.current_hour_meter) - Number(form.previous_hour_meter))).toFixed(1)} L/HM`
                         : ''}
                     </span>
                   </div>
@@ -963,8 +1170,8 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                 <div className="bg-canvas p-3.5 flex flex-col gap-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-bold text-ink">Flowmeter Photo + AI Reader</span>
-                    {form.ai_flow_read !== null && (
-                      <Badge variant="blue">AI: {form.ai_flow_read}</Badge>
+                    {form.ai_flow_meter_reading !== null && (
+                      <Badge variant="blue">AI: {form.ai_flow_meter_reading}</Badge>
                     )}
                   </div>
                   <label className="inline-flex items-center justify-center gap-2 bg-surface shadow-xs px-3 py-2 text-[12px] font-bold text-brand hover:bg-sky-tint cursor-pointer">
@@ -974,19 +1181,21 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      onChange={(e) => handleUploadAndRead(e, 'flow', 'flow_meter_foto', true)}
+                      onChange={(e) => handleUploadAndRead(e, 'FLOW_METER', 'flow_meter_photo', true)}
                     />
                   </label>
-                  {form.flow_meter_foto && (
-                    <span className="text-[11px] text-ink-muted truncate">{form.flow_meter_foto}</span>
+                  {form.flow_meter_photo?.file_url && (
+                    <span className="text-[11px] text-ink-muted truncate">{form.flow_meter_photo.file_url}</span>
                   )}
                 </div>
 
-                {form.trx_type === 'OFI' ? (
+                {form.transaction_type === 'ISSUE' ? (
                   <div className="bg-canvas p-3.5 flex flex-col gap-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-bold text-ink">Hour Meter (HM) Photo + AI Reader</span>
-                      {form.ai_hm_read !== null && <Badge variant="blue">AI: {form.ai_hm_read} h</Badge>}
+                      {form.ai_hour_meter_reading !== null && (
+                        <Badge variant="blue">AI: {form.ai_hour_meter_reading} h</Badge>
+                      )}
                     </div>
                     <label className="inline-flex items-center justify-center gap-2 bg-surface shadow-xs px-3 py-2 text-[12px] font-bold text-brand hover:bg-sky-tint cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
@@ -995,41 +1204,43 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleUploadAndRead(e, 'hm', 'hm_foto', true)}
+                        onChange={(e) => handleUploadAndRead(e, 'HOUR_METER', 'hour_meter_photo', true)}
                       />
                     </label>
-                    {form.hm_foto && <span className="text-[11px] text-ink-muted truncate">{form.hm_foto}</span>}
+                    {form.hour_meter_photo?.file_url && (
+                      <span className="text-[11px] text-ink-muted truncate">{form.hour_meter_photo.file_url}</span>
+                    )}
                   </div>
                 ) : (
                   <div className="bg-canvas p-3.5 flex flex-col gap-2">
-                    <span className="text-[12px] font-bold text-ink">Delivery Order / Evidence Photo</span>
+                    <span className="text-[12px] font-bold text-ink">Delivery Order / Supporting Evidence</span>
                     <label className="inline-flex items-center justify-center gap-2 bg-surface shadow-xs px-3 py-2 text-[12px] font-bold text-brand hover:bg-sky-tint cursor-pointer">
                       <Upload className="w-3.5 h-3.5" /> Upload Supporting Photo
                       <input
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleUploadAndRead(e, 'do', 'foto_surat_jalan', false)}
+                        onChange={(e) => handleUploadAndRead(e, 'DELIVERY_ORDER', 'delivery_order_photo', false)}
                       />
                     </label>
-                    {form.foto_surat_jalan && (
-                      <span className="text-[11px] text-ink-muted truncate">{form.foto_surat_jalan}</span>
+                    {form.delivery_order_photo?.file_url && (
+                      <span className="text-[11px] text-ink-muted truncate">{form.delivery_order_photo.file_url}</span>
                     )}
                   </div>
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="Fuelman / Operator Name">
+                <FormField label="Fuel Operator Name">
                   <TextInput
-                    value={form.fuelman_name}
-                    onChange={(e) => setForm((p) => ({ ...p, fuelman_name: e.target.value }))}
+                    value={form.operator_name}
+                    onChange={(e) => setForm((p) => ({ ...p, operator_name: e.target.value }))}
                   />
                 </FormField>
-                <FormField label="Operational Remarks">
+                <FormField label="Operator Notes">
                   <TextInput
-                    value={form.remark_flow}
-                    onChange={(e) => setForm((p) => ({ ...p, remark_flow: e.target.value }))}
+                    value={form.operator_notes}
+                    onChange={(e) => setForm((p) => ({ ...p, operator_notes: e.target.value }))}
                     placeholder="Optional field notes"
                   />
                 </FormField>
@@ -1045,18 +1256,18 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               </div>
             </form>
           </Surface>
-        </div>
+        </ModalOverlay>
       )}
 
       {/* VALIDATION & AI SCREENING MODAL */}
       {valModal && (
-        <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
+        <ModalOverlay onClose={() => setValModal(null)}>
           <Surface elevation="lg" className="w-full max-w-[680px] max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5">
             <div className="flex items-center justify-between">
               <div>
                 <Heading as="h2" size="lg">Screening &amp; Validation — {valModal.transaction_code}</Heading>
                 <Text size="sm" tone="muted">
-                  {valModal.no_unit_sap || valModal.vendor_name} &bull; {valModal.location_code} &bull; {formatQty(valModal.qty_liters, 'L')}
+                  {getTransactionSubject(valModal)} &bull; {valModal.storage_code} &bull; {formatQty(valModal.quantity_liters, 'L')}
                 </Text>
               </div>
               <Button variant="white" size="icon" onClick={() => setValModal(null)}>
@@ -1069,29 +1280,41 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               <div className="bg-canvas p-4 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-bold text-ink">Flowmeter Comparison</span>
-                  <Badge variant={getStatusBadgeVariant(valModal.flow_status)}>{valModal.flow_status}</Badge>
+                  <Badge variant={getStatusBadgeVariant(valModal.flow_meter_match_status)}>
+                    {valModal.flow_meter_match_status}
+                  </Badge>
                 </div>
-                <div className="text-[13px] font-mono">User Input: <strong>{formatMeter(valModal.flow_meter_end)}</strong></div>
-                <div className="text-[13px] font-mono text-brand">AI CRNN Read: <strong>{formatMeter(valModal.ai_flow_read)}</strong></div>
-                {valModal.flow_meter_foto && (
-                  <img src={getMediaUrl(valModal.flow_meter_foto)} alt="Flowmeter" className="w-full h-36 object-contain bg-surface mt-2" />
+                <div className="text-[13px] font-mono">
+                  Submitted: <strong>{formatMeter(valModal.flow_meter_end)}</strong>
+                </div>
+                <div className="text-[13px] font-mono text-brand">
+                  AI CRNN Read: <strong>{formatMeter(valModal.ai_flow_meter_reading)}</strong>
+                </div>
+                {valFlowPhoto && (
+                  <img src={getMediaUrl(valFlowPhoto)} alt="Flowmeter" className="w-full h-36 object-contain bg-surface mt-2" />
                 )}
               </div>
 
               <div className="bg-canvas p-4 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-bold text-ink">Hour Meter (HM) Comparison</span>
-                  <Badge variant={getStatusBadgeVariant(valModal.hm_status)}>{valModal.hm_status}</Badge>
+                  <Badge variant={getStatusBadgeVariant(valModal.hour_meter_match_status)}>
+                    {valModal.hour_meter_match_status}
+                  </Badge>
                 </div>
-                <div className="text-[13px] font-mono">User Input: <strong>{formatMeter(valModal.hm_km_unit)} h</strong></div>
-                <div className="text-[13px] font-mono text-brand">AI CRNN Read: <strong>{formatMeter(valModal.ai_hm_read)} h</strong></div>
-                {valModal.hm_foto && (
-                  <img src={getMediaUrl(valModal.hm_foto)} alt="Hour Meter" className="w-full h-36 object-contain bg-surface mt-2" />
+                <div className="text-[13px] font-mono">
+                  Submitted: <strong>{formatMeter(valModal.issue_detail?.current_hour_meter)} h</strong>
+                </div>
+                <div className="text-[13px] font-mono text-brand">
+                  AI CRNN Read: <strong>{formatMeter(valModal.ai_hour_meter_reading)} h</strong>
+                </div>
+                {valHmPhoto && (
+                  <img src={getMediaUrl(valHmPhoto)} alt="Hour Meter" className="w-full h-36 object-contain bg-surface mt-2" />
                 )}
               </div>
             </div>
 
-            {canAiRead && (valModal.flow_meter_foto || valModal.hm_foto) && (
+            {canAiRead && (valFlowPhoto || valHmPhoto) && (
               <Button variant="white" onClick={() => handleRunAiScreen(valModal)} disabled={screeningBusy}>
                 <Icon as={ScanLine} size="sm" className="text-sky" />
                 {screeningBusy ? 'Running YOLOv8 + CRNN AI Screening...' : 'Re-Run Embedded AI Screening on Photos'}
@@ -1100,30 +1323,30 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
 
             <form onSubmit={handleSubmitValidation} className="flex flex-col gap-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <FormField label="Screening Decision" required>
+                <FormField label="Validation Decision" required>
                   <SearchableSelect
-                    options={SCREENING_STATUS_OPTIONS.filter((o) => o.value)}
-                    value={valForm.screening_status}
-                    onChange={(val) => setValForm((p) => ({ ...p, screening_status: val }))}
+                    options={VALIDATION_STATUS_OPTIONS.filter((o) => o.value)}
+                    value={valForm.validation_status}
+                    onChange={(val) => setValForm((p) => ({ ...p, validation_status: val }))}
                   />
                 </FormField>
-                <FormField label="Final Flowmeter Value">
+                <FormField label="Verified Flowmeter">
                   <NumberInput
-                    value={valForm.final_flow_value}
-                    onChange={(e) => setValForm((p) => ({ ...p, final_flow_value: e.target.value }))}
+                    value={valForm.verified_flow_meter}
+                    onChange={(e) => setValForm((p) => ({ ...p, verified_flow_meter: e.target.value }))}
                   />
                 </FormField>
-                <FormField label="Final HM Value">
+                <FormField label="Verified Hour Meter">
                   <NumberInput
-                    value={valForm.final_hm_value}
-                    onChange={(e) => setValForm((p) => ({ ...p, final_hm_value: e.target.value }))}
+                    value={valForm.verified_hour_meter}
+                    onChange={(e) => setValForm((p) => ({ ...p, verified_hour_meter: e.target.value }))}
                   />
                 </FormField>
               </div>
-              <FormField label="Validator Remarks">
+              <FormField label="Validator Notes">
                 <Textarea
-                  value={valForm.remarks_validator}
-                  onChange={(e) => setValForm((p) => ({ ...p, remarks_validator: e.target.value }))}
+                  value={valForm.validator_notes}
+                  onChange={(e) => setValForm((p) => ({ ...p, validator_notes: e.target.value }))}
                   placeholder="Enter audit notes or correction reason..."
                   rows={2}
                 />
@@ -1136,12 +1359,48 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               </div>
             </form>
           </Surface>
-        </div>
+        </ModalOverlay>
+      )}
+
+      {/* VOID TRANSACTION MODAL (AUDIT-SAFE LEDGER REVERSAL) */}
+      {voidModal && (
+        <ModalOverlay onClose={() => setVoidModal(null)}>
+          <Surface elevation="lg" className="w-full max-w-[520px] p-6 flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <Heading as="h2" size="lg">Void {voidModal.transaction_code}</Heading>
+                <Text size="sm" tone="muted">
+                  Marks transaction VOIDED and appends a compensating VOID_REVERSAL entry to the fuel stock ledger.
+                </Text>
+              </div>
+              <Button variant="white" size="icon" onClick={() => setVoidModal(null)}>
+                <Icon as={X} size="sm" />
+              </Button>
+            </div>
+            <form onSubmit={handleSubmitVoid} className="flex flex-col gap-4">
+              <FormField label="Void Reason" required>
+                <Textarea
+                  value={voidReason}
+                  onChange={(e) => setVoidReason(e.target.value)}
+                  placeholder="Explain why this transaction is being voided (min 3 chars)..."
+                  rows={3}
+                  required
+                />
+              </FormField>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="white" onClick={() => setVoidModal(null)}>Cancel</Button>
+                <Button type="submit" variant="danger" disabled={voidBusy || voidReason.trim().length < 3}>
+                  <Icon as={Ban} size="sm" /> {voidBusy ? 'Voiding...' : 'Confirm Void'}
+                </Button>
+              </div>
+            </form>
+          </Surface>
+        </ModalOverlay>
       )}
 
       {/* EMBEDDED METER-AI TESTER MODAL (YOLOv8 + CRNN) */}
       {aiTesterOpen && (
-        <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
+        <ModalOverlay onClose={() => setAiTesterOpen(false)}>
           <Surface elevation="lg" className="w-full max-w-[680px] max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1211,7 +1470,9 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
             <label className="bg-canvas p-5 text-center cursor-pointer hover:bg-sky-tint flex flex-col items-center gap-2">
               <Upload className="w-6 h-6 text-brand" />
               <span className="font-bold text-[13px] text-brand">
-                {testerBusy ? 'Running YOLOv8 + CRNN Inference...' : `Select ${testerType === 'flowmeter' ? 'Flowmeter' : 'Hour Meter'} Photo (JPG / PNG / WEBP)`}
+                {testerBusy
+                  ? 'Running YOLOv8 + CRNN Inference...'
+                  : `Select ${testerType === 'flowmeter' ? 'Flowmeter' : 'Hour Meter'} Photo (JPG / PNG / WEBP)`}
               </span>
               <input type="file" accept="image/*" className="hidden" onChange={handleRunTester} disabled={testerBusy} />
             </label>
@@ -1253,7 +1514,7 @@ export function TransactionsPage({ initialSearch = '', searchNonce = 0 }) {
               </div>
             )}
           </Surface>
-        </div>
+        </ModalOverlay>
       )}
     </div>
   );

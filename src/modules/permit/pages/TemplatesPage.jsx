@@ -29,10 +29,10 @@ import {
 } from '../utils/format';
 
 const COLOR_PRESETS = [
-  { name: 'Mine Permit Navy', primary: '#1E3A8A', accent: '#0284C7' },
+  { name: 'Mine Permit Navy', primary: '#0D47A1', accent: '#2196F3' },
   { name: 'SIMPER Emerald', primary: '#065F46', accent: '#10B981' },
   { name: 'KIMPER Amber', primary: '#9A3412', accent: '#F59E0B' },
-  { name: 'Contractor Slate', primary: '#334155', accent: '#0EA5E9' },
+  { name: 'Contractor Slate', primary: '#334155', accent: '#2196F3' },
   { name: 'HSE Crimson', primary: '#991B1B', accent: '#EF4444' },
 ];
 
@@ -41,8 +41,8 @@ const EMPTY_TPL = {
   name: '',
   card_type: 'MINE_PERMIT',
   orientation: 'PORTRAIT',
-  primary_color: '#1E3A8A',
-  accent_color: '#0284C7',
+  primary_color: '#0D47A1',
+  accent_color: '#2196F3',
   badge_label: 'MINE PERMIT',
   company_title: 'PT MINING OPERATIONS INDONESIA',
   company_subtitle: 'Health, Safety & Environment (HSE)',

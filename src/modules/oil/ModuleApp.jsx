@@ -4,19 +4,16 @@ import {
   Database,
   Droplets,
   LayoutDashboard,
-  LogOut,
   Package,
   PackagePlus,
   Settings,
 } from 'lucide-react';
+import { MODULE_BY_SLUG } from '@modules/registry';
 import { Heading, Skeleton, Text } from '@shared/components/atoms';
 import { GlobalSearch } from './components/GlobalSearch';
 import { AdminSidebar, AdminTopbar } from '@shared/components/organisms';
 import { AdminTemplate } from '@shared/components/templates';
-import { ErrorBoundary } from '@shared/components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ConfirmProvider, useConfirm } from '@shared/context/ConfirmContext';
-import { ToastProvider } from '@shared/context/ToastContext';
 import { usePersistedState } from './hooks/usePersistedState';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -26,7 +23,6 @@ import { LoginPage } from './pages/LoginPage';
 import { MastersPage } from './pages/MastersPage';
 import { ReceivingPage } from './pages/ReceivingPage';
 import { TransfersPage } from './pages/TransfersPage';
-import { getInitials } from './utils/format';
 
 const PAGE_TITLES = {
   dashboard: {
@@ -60,8 +56,7 @@ const PAGE_TITLES = {
 };
 
 function AuthenticatedShell() {
-  const { user, logout, hasPermission } = useAuth();
-  const confirm = useConfirm();
+  const { hasPermission } = useAuth();
 
   const canDashboard = hasPermission('dashboard:view');
   const canReceiving = hasPermission('receiving:view');
@@ -123,16 +118,6 @@ function AuthenticatedShell() {
     setJumpSearch({ tab: 'inventory', term: '', subTab: 'flowmeters', nonce: Date.now() });
   };
 
-  const handleLogout = async () => {
-    const ok = await confirm({
-      title: 'Sign Out of Workspace?',
-      message: 'Are you sure you want to sign out of your LubeFlow account?',
-      confirmLabel: 'Sign Out',
-      variant: 'danger',
-    });
-    if (ok) logout();
-  };
-
   const sidebarGroups = useMemo(() => {
     const opsItems = [];
     if (canDashboard) opsItems.push({ key: 'dashboard', label: 'Analytics Dashboard', icon: LayoutDashboard });
@@ -144,21 +129,12 @@ function AuthenticatedShell() {
     const sysItems = [];
     if (canMasters) sysItems.push({ key: 'masters', label: 'Master Data', icon: Database });
     if (canSettings) sysItems.push({ key: 'settings', label: 'Roles & Operators', icon: Settings });
-    sysItems.push({ key: 'logout', label: 'Sign Out', icon: LogOut });
 
     return [
       { title: 'Oil & Grease Operations', items: opsItems },
       { title: 'System & Masters', items: sysItems },
     ];
   }, [canDashboard, canReceiving, canIssue, canTransfer, canInventory, canMasters, canSettings]);
-
-  const handleNavSelect = (key) => {
-    if (key === 'logout') {
-      handleLogout();
-      return;
-    }
-    setActiveTab(key);
-  };
 
   const primaryAction = hasPermission('issue:create')
     ? { label: 'New Issue', target: 'issues' }
@@ -172,17 +148,13 @@ function AuthenticatedShell() {
     <AdminTemplate
       sidebar={
         <AdminSidebar
-          brandName="LubeFlow"
+          brandName={MODULE_BY_SLUG.oil.brand}
+          brandIcon={MODULE_BY_SLUG.oil.icon}
           groups={sidebarGroups}
           activeKey={activeTab}
-          onSelect={handleNavSelect}
+          onSelect={setActiveTab}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
-          user={{
-            initials: getInitials(user.full_name),
-            name: user.full_name,
-            role: (user.roles || []).map((r) => r.name).join(', ') || 'Operator',
-          }}
         />
       }
       topbar={

@@ -3,13 +3,18 @@ import { Database, Fuel, Truck } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useDebounce } from '@shared/hooks/useDebounce';
-import { formatQty, formatTime, getStatusBadgeVariant } from '../utils/format';
+import {
+  formatDateTime,
+  formatQty,
+  getStatusBadgeVariant,
+  getTransactionSubject,
+} from '../utils/format';
 import { Badge, Icon, Skeleton, Text } from '@shared/components/atoms';
 import { SearchInput } from '@shared/components/molecules/SearchInput';
 
 /**
  * GlobalSearch Molecule (FuelFlow — FIMCS)
- * Debounced search across Fuel Transactions, Fleet Units & Storages.
+ * Debounced search across Fuel Transactions, Equipment Units & Fuel Storages.
  */
 export function GlobalSearch({ onSelectResult, className }) {
   const { hasPermission } = useAuth();
@@ -83,7 +88,7 @@ export function GlobalSearch({ onSelectResult, className }) {
           setOpen(val.trim().length > 0);
         }}
         onFocus={() => query.trim().length > 0 && setOpen(true)}
-        placeholder="Search OFI/GRV code, Unit (HD785-01), Tank (PIT50L)..."
+        placeholder="Search ISS/RCV code, Unit (HD785-01), Tank (PIT50L)..."
         className="w-full h-[38px]"
       />
 
@@ -91,7 +96,7 @@ export function GlobalSearch({ onSelectResult, className }) {
         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 bg-surface shadow-lg max-h-[420px] overflow-y-auto scrollbar-compact">
           {query.trim().length < 2 ? (
             <div className="p-4 text-[12px] text-ink-muted">
-              Type at least 2 characters to search Fuel Transactions, Fleet Units, or Storages.
+              Type at least 2 characters to search Fuel Transactions, Equipment Units, or Storages.
             </div>
           ) : loading ? (
             <div className="p-4 flex flex-col gap-2.5">
@@ -120,13 +125,13 @@ export function GlobalSearch({ onSelectResult, className }) {
                     >
                       <div className="min-w-0">
                         <Text as="div" size="md" weight="bold" tone="primary" className="truncate">
-                          {t.transaction_code} — {t.no_unit_sap || t.vendor_name || t.target_location_code}
+                          {t.transaction_code} — {getTransactionSubject(t)}
                         </Text>
                         <Text as="div" size="sm" tone="muted">
-                          {t.trx_date} {formatTime(t.jam_isi)} &bull; {t.location_code} &bull; {formatQty(t.qty_liters, 'L')}
+                          {formatDateTime(t.transaction_at)} &bull; {t.storage_code} &bull; {formatQty(t.quantity_liters, 'L')}
                         </Text>
                       </div>
-                      <Badge variant={getStatusBadgeVariant(t.screening_status)}>{t.screening_status}</Badge>
+                      <Badge variant={getStatusBadgeVariant(t.validation_status)}>{t.validation_status}</Badge>
                     </button>
                   ))}
                 </div>
@@ -136,21 +141,21 @@ export function GlobalSearch({ onSelectResult, className }) {
                 <div>
                   <div className="px-3.5 py-1.5 bg-canvas text-[12px] font-bold uppercase text-ink-muted flex items-center gap-1.5">
                     <Icon as={Truck} size={13} className="text-brand" />
-                    <span>Fleet Units</span>
+                    <span>Equipment Units</span>
                   </div>
                   {results.units.map((u) => (
                     <button
                       key={u.id}
                       type="button"
-                      onClick={() => handlePick('transactions', u.code_sap)}
+                      onClick={() => handlePick('transactions', u.sap_code)}
                       className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 hover:bg-sky-tint cursor-pointer"
                     >
                       <div className="min-w-0">
                         <Text as="div" size="md" weight="bold" tone="primary" className="truncate">
-                          {u.code_sap} — {u.model_name}
+                          {u.sap_code} — {u.model_name}
                         </Text>
                         <Text as="div" size="sm" tone="muted">
-                          Tank {formatQty(u.tank_capacity_liters, 'L')} &bull; Last HM: {u.last_hm} h
+                          Tank {formatQty(u.tank_capacity_liters, 'L')} &bull; HM: {u.current_hour_meter} h
                         </Text>
                       </div>
                       <Badge variant={getStatusBadgeVariant(u.fleet_category)}>{u.fleet_category}</Badge>
@@ -177,7 +182,7 @@ export function GlobalSearch({ onSelectResult, className }) {
                           {s.storage_code} — {s.name}
                         </Text>
                         <Text as="div" size="sm" tone="muted">
-                          Cap: {formatQty(s.capacity_liters, 'L')} &bull; Flowmeter: {formatQty(s.current_flowmeter_reading)}
+                          Cap: {formatQty(s.capacity_liters, 'L')} &bull; Flowmeter: {formatQty(s.current_flow_meter)}
                         </Text>
                       </div>
                       <Badge variant={getStatusBadgeVariant(s.storage_type)}>{s.storage_type}</Badge>

@@ -12,16 +12,16 @@
 @theme {
   --font-sans: 'DM Sans Variable', 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-  /* Colors — Dominant White + Sky Blue + Subtle Blue */
+  /* Colors — Dominant White + Blue Palette (#90CAF9, #2196F3, #0D47A1) */
   --color-canvas: #F4F8FC;
   --color-surface: #FFFFFF;
-  --color-sky-soft: #E0F2FE;
-  --color-sky-tint: #F0F9FF;
-  --color-sky-light: #38BDF8;
-  --color-sky: #0EA5E9;
-  --color-brand: #1D4ED8;
-  --color-brand-hover: #1E40AF;
-  --color-sky-hover: #0284C7;
+  --color-sky-soft: #E3F2FD;
+  --color-sky-tint: #F2F9FE;
+  --color-sky-light: #90CAF9;
+  --color-sky: #2196F3;
+  --color-brand: #0D47A1;
+  --color-brand-hover: #2196F3;
+  --color-sky-hover: #0D47A1;
   --color-ink: #0F172A;
   --color-ink-secondary: #475569;
   --color-ink-muted: #64748B;
@@ -32,20 +32,20 @@
   /* Scrollbar — Symmetrical Sharp 90-degree (Subtle & Minimal) */
   --color-scrollbar-track: #EEF4FA;
   --color-scrollbar-thumb: #C3D4E6;
-  --color-scrollbar-thumb-hover: #38BDF8;
-  --color-scrollbar-thumb-active: #0EA5E9;
+  --color-scrollbar-thumb-hover: #90CAF9;
+  --color-scrollbar-thumb-active: #2196F3;
 
   /* Shadows — Elevation without Borders */
   --shadow-xs: 0 1px 4px rgba(15, 23, 42, 0.06);
   --shadow-sm: 0 3px 12px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
-  --shadow-sky: 0 8px 24px rgba(14, 165, 233, 0.18);
+  --shadow-sky: 0 8px 24px rgba(33, 150, 243, 0.22);
   --shadow-sidebar: 4px 0 18px rgba(15, 23, 42, 0.06);
   --shadow-inset: inset 0 1px 4px rgba(15, 23, 42, 0.10);
-  --shadow-focus: inset 0 0 0 2px #0EA5E9, 0 2px 8px rgba(14, 165, 233, 0.16);
+  --shadow-focus: inset 0 0 0 2px #2196F3, 0 2px 8px rgba(33, 150, 243, 0.18);
   --shadow-focus-error: inset 0 0 0 2px #DC2626, 0 2px 8px rgba(220, 38, 38, 0.12);
-  --shadow-active-bar: inset 3px 0 0 #0EA5E9;
+  --shadow-active-bar: inset 3px 0 0 #2196F3;
 
   /* Strict 4-Size Typography Scale */
   --text-scale-xl: 32px;
@@ -184,11 +184,22 @@
 }
 
 .page-enter {
-  animation: clarityPageEnter 160ms ease-out both;
+  animation: clarityPageEnter 160ms ease-out backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .page-enter {
     animation: none;
   }
+}
+
+/* Simple symmetrical architectural background for login screens (Clarity Grid 90-degree symmetry) */
+.login-bg-symmetrical {
+  background-color: var(--color-canvas);
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.85) 0%, rgba(244, 248, 252, 0.25) 55%, rgba(227, 242, 253, 0.55) 100%),
+    linear-gradient(to right, rgba(13, 71, 161, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(13, 71, 161, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+  background-position: center center, center center, center center;
 }

@@ -23,15 +23,18 @@ import {
   Surface,
   Text,
 } from '@shared/components/atoms';
-import { FormField, SearchableSelect } from '@shared/components/molecules';
+import { FormField, ModalOverlay, SearchableSelect } from '@shared/components/molecules';
 import { useToast } from '@shared/context/ToastContext';
 import { usePersistedState } from '../hooks/usePersistedState';
 import {
   SHIFT_OPTIONS,
+  TRANSACTION_TYPE_SHORT,
   daysAgoISO,
+  formatDateTime,
   formatMeter,
   formatQty,
   getStatusBadgeVariant,
+  getTransactionSubject,
   todayISO,
 } from '../utils/format';
 
@@ -39,11 +42,11 @@ const REPORT_TABS = [
   { id: 'multi_station_fuel_balance', label: '1. Fuel Summary', icon: FileSpreadsheet },
   { id: 'unit_consumption', label: '2. Consumption / Unit', icon: Truck },
   { id: 'station_distribution', label: '3. Station Distribution', icon: Layers },
-  { id: 'vendor_inward_gr', label: '4. GR Receipts', icon: Database },
+  { id: 'vendor_inward_gr', label: '4. Vendor Receipts', icon: Database },
   { id: 'audit_anomaly', label: '5. Anomaly Audit', icon: AlertTriangle },
-  { id: 'fuelman_shift', label: '6. Fuelman Shift', icon: Users },
+  { id: 'fuelman_shift', label: '6. Operator Shift', icon: Users },
   { id: 'daily_reconciliation', label: '7. Reconciliation', icon: CalendarRange },
-  { id: 'unit_model_consumption', label: '8. Unit Model', icon: BarChart3 },
+  { id: 'unit_model_consumption', label: '8. Equipment Model', icon: BarChart3 },
 ];
 
 export function ReportsPage() {
@@ -88,14 +91,14 @@ export function ReportsPage() {
     loadReport();
   }, [loadReport]);
 
-  const openDrilldown = async (targetDate, storageId, storageCode, trxType = 'ALL') => {
+  const openDrilldown = async (targetDate, storageId, storageCode, transactionType = 'ALL', label = 'ALL') => {
     setDrillLoading(true);
-    setDrilldown({ date: targetDate, storageCode, trxType, items: [] });
+    setDrilldown({ date: targetDate, storageCode, label, items: [] });
     try {
       const res = await apiRequest('/reports/balance/detail', {
-        params: { target_date: targetDate, storage_id: storageId, trx_type: trxType },
+        params: { target_date: targetDate, storage_id: storageId, transaction_type: transactionType },
       });
-      setDrilldown({ date: targetDate, storageCode, trxType, items: res.items || [] });
+      setDrilldown({ date: targetDate, storageCode, label, items: res.items || [] });
     } catch (err) {
       toast.error(err.message || 'Failed to load cell drill-down.');
       setDrilldown(null);
@@ -190,7 +193,8 @@ export function ReportsPage() {
             <Heading as="h2" size="lg">{report?.title || 'FIMCS Fuel Report'}</Heading>
             <Text size="sm" tone="muted">
               Period {filters.start_date} to {filters.end_date} &bull; {rows.length} row(s)
-              {activeReport === 'multi_station_fuel_balance' && ' • Click any Receive/Issue/Transfer cell to inspect underlying transactions'}
+              {activeReport === 'multi_station_fuel_balance' &&
+                ' • Click any Receipt/Issue/Transfer cell to inspect underlying transactions'}
             </Text>
           </div>
           {report?.summary && (
@@ -242,25 +246,29 @@ export function ReportsPage() {
                             <div className="grid grid-cols-4 gap-1 font-mono tabular-nums text-right">
                               <button
                                 type="button"
-                                onClick={() => openDrilldown(r.date, st.id, st.storage_code, 'RECEIVE')}
+                                onClick={() =>
+                                  openDrilldown(r.date, st.id, st.storage_code, 'RECEIPT_ALL', 'RECEIPT / TFI')
+                                }
                                 className="text-brand hover:underline cursor-pointer"
-                                title="View Receive (GRV/TFI)"
+                                title="View Receipts & Transfers In"
                               >
-                                {cell.receive ? `+${formatQty(cell.receive)}` : '0'}
+                                {cell.receipt ? `+${formatQty(cell.receipt)}` : '0'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => openDrilldown(r.date, st.id, st.storage_code, 'ISSUE')}
+                                onClick={() => openDrilldown(r.date, st.id, st.storage_code, 'ISSUE', 'ISSUE')}
                                 className="text-sky-hover hover:underline cursor-pointer"
-                                title="View Issue (OFI)"
+                                title="View Equipment Issues"
                               >
                                 {cell.issue ? `-${formatQty(cell.issue)}` : '0'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => openDrilldown(r.date, st.id, st.storage_code, 'TRANSFER')}
+                                onClick={() =>
+                                  openDrilldown(r.date, st.id, st.storage_code, 'TRANSFER_OUT', 'TRANSFER OUT')
+                                }
                                 className="text-ink-muted hover:underline cursor-pointer"
-                                title="View Transfer Out (TFO)"
+                                title="View Transfer Out"
                               >
                                 {cell.transfer ? formatQty(cell.transfer) : '0'}
                               </button>
@@ -283,7 +291,7 @@ export function ReportsPage() {
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-canvas text-ink-muted text-[11px] uppercase">
-                    <th className="p-3">Unit SAP</th>
+                    <th className="p-3">SAP Code</th>
                     <th className="p-3">Model / Type</th>
                     <th className="p-3">Category</th>
                     <th className="p-3 text-right">Refuels</th>
@@ -296,11 +304,11 @@ export function ReportsPage() {
                 </thead>
                 <tbody className="divide-y divide-canvas">
                   {rows.map((r) => (
-                    <tr key={r.no_unit_sap} className="hover:bg-sky-tint/40">
-                      <td className="p-3 font-bold text-ink">{r.no_unit_sap}</td>
+                    <tr key={r.equipment_unit_id || r.sap_code} className="hover:bg-sky-tint/40">
+                      <td className="p-3 font-bold text-ink">{r.sap_code}</td>
                       <td className="p-3">
                         <div>{r.model_name}</div>
-                        <div className="text-[11px] text-ink-muted">{r.unit_type}</div>
+                        <div className="text-[11px] text-ink-muted">{r.equipment_type}</div>
                       </td>
                       <td className="p-3">
                         <Badge variant={getStatusBadgeVariant(r.fleet_category)}>{r.fleet_category}</Badge>
@@ -309,15 +317,16 @@ export function ReportsPage() {
                       <td className="p-3 text-right font-mono font-bold tabular-nums text-brand">
                         {formatQty(r.total_liters, 'L')}
                       </td>
-                      <td className="p-3 text-right font-mono tabular-nums">{r.hm_delta} h</td>
+                      <td className="p-3 text-right font-mono tabular-nums">{r.hour_meter_delta} h</td>
                       <td className="p-3 text-right font-mono font-bold tabular-nums">
                         {r.fuel_rate_l_per_hm ?? '—'}
                       </td>
-                      <td className="p-3 text-right font-mono tabular-nums text-ink-muted">{r.budget_rate}</td>
+                      <td className="p-3 text-right font-mono tabular-nums text-ink-muted">{r.budget_fuel_rate}</td>
                       <td className="p-3">
-                        {r.variance_pct !== null ? (
-                          <Badge variant={r.variance_pct > 20 ? 'danger' : r.variance_pct < -10 ? 'blue' : 'sky'}>
-                            {r.variance_pct > 0 ? '+' : ''}{r.variance_pct}%
+                        {r.variance_percentage !== null && r.variance_percentage !== undefined ? (
+                          <Badge variant={r.variance_percentage > 20 ? 'danger' : r.variance_percentage < -10 ? 'blue' : 'sky'}>
+                            {r.variance_percentage > 0 ? '+' : ''}
+                            {r.variance_percentage}%
                           </Badge>
                         ) : (
                           '—'
@@ -336,8 +345,8 @@ export function ReportsPage() {
                   <tr className="bg-canvas text-ink-muted text-[11px] uppercase">
                     <th className="p-3">Storage Station</th>
                     <th className="p-3">Type</th>
-                    <th className="p-3 text-right">Receive (L)</th>
-                    <th className="p-3 text-right">Dispensed OFI (L)</th>
+                    <th className="p-3 text-right">Receipt (L)</th>
+                    <th className="p-3 text-right">Dispensed Issue (L)</th>
                     <th className="p-3 text-right">Transfer Out (L)</th>
                     <th className="p-3 text-right">Net Flow (L)</th>
                     <th className="p-3">Dispensing Share</th>
@@ -345,22 +354,27 @@ export function ReportsPage() {
                 </thead>
                 <tbody className="divide-y divide-canvas">
                   {rows.map((r) => (
-                    <tr key={r.storage_code} className="hover:bg-sky-tint/40">
+                    <tr key={r.storage_id || r.storage_code} className="hover:bg-sky-tint/40">
                       <td className="p-3">
                         <div className="font-bold text-ink">{r.storage_code}</div>
                         <div className="text-[11px] text-ink-muted">{r.name}</div>
                       </td>
                       <td className="p-3"><Badge variant="sky">{r.storage_type}</Badge></td>
-                      <td className="p-3 text-right font-mono tabular-nums text-brand">+{formatQty(r.receive_liters)}</td>
+                      <td className="p-3 text-right font-mono tabular-nums text-brand">+{formatQty(r.receipt_liters)}</td>
                       <td className="p-3 text-right font-mono font-bold tabular-nums">{formatQty(r.issue_liters)}</td>
                       <td className="p-3 text-right font-mono tabular-nums text-ink-secondary">{formatQty(r.transfer_out_liters)}</td>
                       <td className="p-3 text-right font-mono tabular-nums">{formatQty(r.net_flow_liters)}</td>
                       <td className="p-3 min-w-[160px]">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2.5 bg-canvas">
-                            <div className="h-2.5 bg-sky" style={{ width: `${Math.min(100, r.issue_share_pct)}%` }} />
+                            <div
+                              className="h-2.5 bg-sky"
+                              style={{ width: `${Math.min(100, r.issue_share_percentage || 0)}%` }}
+                            />
                           </div>
-                          <span className="font-mono font-bold text-[12px] w-12 text-right">{r.issue_share_pct}%</span>
+                          <span className="font-mono font-bold text-[12px] w-12 text-right">
+                            {r.issue_share_percentage}%
+                          </span>
                         </div>
                       </td>
                     </tr>
@@ -369,18 +383,19 @@ export function ReportsPage() {
               </table>
             )}
 
-            {/* 4. VENDOR INWARD GR */}
+            {/* 4. VENDOR RECEIPTS */}
             {activeReport === 'vendor_inward_gr' && (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-canvas text-ink-muted text-[11px] uppercase">
-                    <th className="p-3">TRX Code</th>
-                    <th className="p-3">Date / Shift</th>
-                    <th className="p-3">PO Number</th>
+                    <th className="p-3">Code</th>
+                    <th className="p-3">Timestamp / Shift</th>
+                    <th className="p-3">PO / Delivery Order</th>
                     <th className="p-3">Vendor</th>
-                    <th className="p-3">Delivery Order</th>
                     <th className="p-3">Target Hub</th>
-                    <th className="p-3 text-right">Received Qty (L)</th>
+                    <th className="p-3 text-right">BOL Qty (L)</th>
+                    <th className="p-3 text-right">Received (L)</th>
+                    <th className="p-3 text-right">Variance (L)</th>
                     <th className="p-3">Status</th>
                   </tr>
                 </thead>
@@ -388,13 +403,26 @@ export function ReportsPage() {
                   {rows.map((r) => (
                     <tr key={r.id} className="hover:bg-sky-tint/40">
                       <td className="p-3 font-mono font-bold text-[12px]">{r.transaction_code}</td>
-                      <td className="p-3">{r.trx_date} {r.jam_isi} ({r.shift})</td>
-                      <td className="p-3 font-mono font-bold">{r.po_number}</td>
+                      <td className="p-3">{formatDateTime(r.transaction_at)} ({r.shift})</td>
+                      <td className="p-3 font-mono">
+                        <div className="font-bold">{r.purchase_order_number}</div>
+                        <div className="text-[11px] text-ink-muted">{r.delivery_order_number} &bull; {r.transport_mode}</div>
+                      </td>
                       <td className="p-3 font-semibold text-ink">{r.vendor_name}</td>
-                      <td className="p-3 font-mono">{r.vendor_delivery_order}</td>
-                      <td className="p-3"><Badge variant="blue">{r.location_code}</Badge></td>
-                      <td className="p-3 text-right font-mono font-extrabold text-brand">{formatQty(r.qty_liters, 'L')}</td>
-                      <td className="p-3"><Badge variant={getStatusBadgeVariant(r.screening_status)}>{r.screening_status}</Badge></td>
+                      <td className="p-3"><Badge variant="blue">{r.storage_code}</Badge></td>
+                      <td className="p-3 text-right font-mono">{r.bill_of_lading_liters !== null ? formatQty(r.bill_of_lading_liters) : '—'}</td>
+                      <td className="p-3 text-right font-mono font-extrabold text-brand">{formatQty(r.quantity_liters, 'L')}</td>
+                      <td className="p-3 text-right font-mono">
+                        {r.delivery_variance_liters !== null && r.delivery_variance_liters !== undefined ? (
+                          <Badge variant={Math.abs(r.delivery_variance_liters) > 200 ? 'danger' : 'sky'}>
+                            {r.delivery_variance_liters > 0 ? '+' : ''}
+                            {formatQty(r.delivery_variance_liters)}
+                          </Badge>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="p-3"><Badge variant={getStatusBadgeVariant(r.validation_status)}>{r.validation_status}</Badge></td>
                     </tr>
                   ))}
                 </tbody>
@@ -406,7 +434,7 @@ export function ReportsPage() {
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-canvas text-ink-muted text-[11px] uppercase">
-                    <th className="p-3">Transaction / Date</th>
+                    <th className="p-3">Transaction / Timestamp</th>
                     <th className="p-3">Unit / Storage</th>
                     <th className="p-3 text-right">Qty (L)</th>
                     <th className="p-3 text-right">HM / Rate</th>
@@ -419,15 +447,15 @@ export function ReportsPage() {
                     <tr key={r.id} className="hover:bg-danger-soft/30">
                       <td className="p-3">
                         <div className="font-mono font-bold text-[12px]">{r.transaction_code}</div>
-                        <div className="text-[11px] text-ink-muted">{r.trx_date} {r.jam_isi} ({r.shift})</div>
+                        <div className="text-[11px] text-ink-muted">{formatDateTime(r.transaction_at)} ({r.shift})</div>
                       </td>
                       <td className="p-3">
-                        <div className="font-bold">{r.no_unit_sap}</div>
-                        <div className="text-[11px] text-ink-muted">{r.location_code}</div>
+                        <div className="font-bold">{r.equipment_sap_code || r.transaction_type}</div>
+                        <div className="text-[11px] text-ink-muted">{r.storage_code}</div>
                       </td>
-                      <td className="p-3 text-right font-mono font-bold">{formatQty(r.qty_liters)}</td>
+                      <td className="p-3 text-right font-mono font-bold">{formatQty(r.quantity_liters)}</td>
                       <td className="p-3 text-right font-mono text-[12px]">
-                        <div>HM: {formatMeter(r.hm_km_unit)}</div>
+                        <div>HM: {formatMeter(r.current_hour_meter)}</div>
                         <div>{r.fuel_rate_l_per_hm ? `${r.fuel_rate_l_per_hm} L/HM` : '—'}</div>
                       </td>
                       <td className="p-3">
@@ -446,29 +474,29 @@ export function ReportsPage() {
               </table>
             )}
 
-            {/* 6. FUELMAN PERFORMANCE */}
+            {/* 6. OPERATOR SHIFT PERFORMANCE */}
             {activeReport === 'fuelman_shift' && (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-canvas text-ink-muted text-[11px] uppercase">
-                    <th className="p-3">Fuelman / Operator</th>
+                    <th className="p-3">Fuel Operator</th>
                     <th className="p-3">Shift</th>
-                    <th className="p-3 text-right">Refueling Trips</th>
+                    <th className="p-3 text-right">Trips</th>
                     <th className="p-3 text-right">Total Liters Served</th>
-                    <th className="p-3 text-right">Photo Compliance</th>
+                    <th className="p-3 text-right">Attachment Compliance</th>
                     <th className="p-3 text-right">AI Match Rate</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-canvas">
                   {rows.map((r, idx) => (
-                    <tr key={`${r.fuelman_name}-${r.shift}-${idx}`} className="hover:bg-sky-tint/40">
-                      <td className="p-3 font-bold text-ink">{r.fuelman_name}</td>
+                    <tr key={`${r.operator_name}-${r.shift}-${idx}`} className="hover:bg-sky-tint/40">
+                      <td className="p-3 font-bold text-ink">{r.operator_name}</td>
                       <td className="p-3"><Badge variant={getStatusBadgeVariant(r.shift)}>{r.shift}</Badge></td>
                       <td className="p-3 text-right font-mono font-bold">{r.trips}</td>
                       <td className="p-3 text-right font-mono font-bold text-brand">{formatQty(r.total_liters, 'L')}</td>
-                      <td className="p-3 text-right font-mono">{r.photo_compliance_pct}%</td>
+                      <td className="p-3 text-right font-mono">{r.attachment_compliance_percentage}%</td>
                       <td className="p-3 text-right">
-                        <Badge variant={r.ai_match_pct < 85 ? 'danger' : 'blue'}>{r.ai_match_pct}%</Badge>
+                        <Badge variant={r.ai_match_percentage < 85 ? 'danger' : 'blue'}>{r.ai_match_percentage}%</Badge>
                       </td>
                     </tr>
                   ))}
@@ -483,10 +511,10 @@ export function ReportsPage() {
                   <tr className="bg-canvas text-ink-muted text-[11px] uppercase">
                     <th className="p-3">Mining Date</th>
                     <th className="p-3 text-right">Opening (L)</th>
-                    <th className="p-3 text-right">+ Inflow GRV</th>
-                    <th className="p-3 text-right">- Outflow OFI</th>
+                    <th className="p-3 text-right">+ Receipt Inflow</th>
+                    <th className="p-3 text-right">- Issue Outflow</th>
                     <th className="p-3 text-right">System Closing</th>
-                    <th className="p-3 text-right">Physical Stock Take</th>
+                    <th className="p-3 text-right">Physical Sounding</th>
                     <th className="p-3 text-right">Deviation (L)</th>
                   </tr>
                 </thead>
@@ -494,17 +522,20 @@ export function ReportsPage() {
                   {rows.map((r) => (
                     <tr key={r.date} className="hover:bg-sky-tint/40">
                       <td className="p-3 font-mono font-bold">{r.date}</td>
-                      <td className="p-3 text-right font-mono">{formatQty(r.opening_stock)}</td>
-                      <td className="p-3 text-right font-mono text-brand">+{formatQty(r.inflow_grv)}</td>
-                      <td className="p-3 text-right font-mono text-sky-hover">-{formatQty(r.outflow_ofi)}</td>
-                      <td className="p-3 text-right font-mono font-bold">{formatQty(r.system_closing)}</td>
+                      <td className="p-3 text-right font-mono">{formatQty(r.opening_stock_liters)}</td>
+                      <td className="p-3 text-right font-mono text-brand">+{formatQty(r.receipt_inflow_liters)}</td>
+                      <td className="p-3 text-right font-mono text-sky-hover">-{formatQty(r.issue_outflow_liters)}</td>
+                      <td className="p-3 text-right font-mono font-bold">{formatQty(r.system_closing_liters)}</td>
                       <td className="p-3 text-right font-mono">
-                        {r.physical_stock_take !== null ? formatQty(r.physical_stock_take) : '—'}
+                        {r.physical_sounding_liters !== null && r.physical_sounding_liters !== undefined
+                          ? formatQty(r.physical_sounding_liters)
+                          : '—'}
                       </td>
                       <td className="p-3 text-right font-mono font-bold">
-                        {r.deviation_liters !== null ? (
+                        {r.deviation_liters !== null && r.deviation_liters !== undefined ? (
                           <Badge variant={Math.abs(r.deviation_liters) > 200 ? 'danger' : 'blue'}>
-                            {r.deviation_liters > 0 ? '+' : ''}{formatQty(r.deviation_liters, 'L')}
+                            {r.deviation_liters > 0 ? '+' : ''}
+                            {formatQty(r.deviation_liters, 'L')}
                           </Badge>
                         ) : (
                           '—'
@@ -516,7 +547,7 @@ export function ReportsPage() {
               </table>
             )}
 
-            {/* 8. UNIT MODEL CONSUMPTION */}
+            {/* 8. EQUIPMENT MODEL CONSUMPTION */}
             {activeReport === 'unit_model_consumption' && (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
@@ -533,15 +564,18 @@ export function ReportsPage() {
                 </thead>
                 <tbody className="divide-y divide-canvas">
                   {rows.map((r) => (
-                    <tr key={r.model_name} className="hover:bg-sky-tint/40">
-                      <td className="p-3 font-bold text-ink">{r.model_name}</td>
-                      <td className="p-3 text-ink-secondary">{r.unit_type}</td>
+                    <tr key={r.equipment_model_id || r.model_name} className="hover:bg-sky-tint/40">
+                      <td className="p-3">
+                        <div className="font-bold text-ink">{r.model_name}</div>
+                        <div className="text-[11px] text-ink-muted">{r.brand} &bull; {r.model_code}</div>
+                      </td>
+                      <td className="p-3 text-ink-secondary">{r.equipment_type}</td>
                       <td className="p-3"><Badge variant={getStatusBadgeVariant(r.fleet_category)}>{r.fleet_category}</Badge></td>
                       <td className="p-3 text-right font-mono">{r.unit_count}</td>
                       <td className="p-3 text-right font-mono">{r.refuel_count}</td>
                       <td className="p-3 text-right font-mono font-bold text-brand">{formatQty(r.total_liters, 'L')}</td>
-                      <td className="p-3 text-right font-mono">{r.hm_delta} h</td>
-                      <td className="p-3 text-right font-mono font-bold">{r.avg_fuel_rate ?? '—'}</td>
+                      <td className="p-3 text-right font-mono">{r.hour_meter_delta} h</td>
+                      <td className="p-3 text-right font-mono font-bold">{r.average_fuel_rate_l_per_hm ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -553,14 +587,14 @@ export function ReportsPage() {
 
       {/* BALANCE DRILL-DOWN MODAL */}
       {drilldown && (
-        <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
+        <ModalOverlay onClose={() => setDrilldown(null)}>
           <Surface elevation="lg" className="w-full max-w-[780px] max-h-[85vh] overflow-y-auto p-6 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
                 <Heading as="h3" size="lg">
-                  {drilldown.storageCode} — {drilldown.date} ({drilldown.trxType})
+                  {drilldown.storageCode} — {drilldown.date} ({drilldown.label})
                 </Heading>
-                <Text size="sm" tone="muted">Underlying fuel transactions contributing to this balance cell</Text>
+                <Text size="sm" tone="muted">Underlying posted fuel transactions contributing to this balance cell</Text>
               </div>
               <Button variant="white" size="icon" onClick={() => setDrilldown(null)}>
                 <Icon as={X} size="sm" />
@@ -574,30 +608,38 @@ export function ReportsPage() {
               <table className="w-full text-left border-collapse text-[12px]">
                 <thead>
                   <tr className="bg-canvas text-ink-muted uppercase text-[11px]">
-                    <th className="p-2.5">Code / Time</th>
+                    <th className="p-2.5">Code / Timestamp</th>
                     <th className="p-2.5">Type</th>
-                    <th className="p-2.5">Unit / Vendor</th>
+                    <th className="p-2.5">Unit / Vendor / Counterparty</th>
                     <th className="p-2.5 text-right">Qty (L)</th>
-                    <th className="p-2.5">Fuelman</th>
-                    <th className="p-2.5">Status</th>
+                    <th className="p-2.5">Operator</th>
+                    <th className="p-2.5">Validation</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-canvas">
                   {drilldown.items.map((item) => (
                     <tr key={item.id}>
-                      <td className="p-2.5 font-mono font-bold">{item.transaction_code} ({item.jam_isi})</td>
-                      <td className="p-2.5"><Badge variant={getStatusBadgeVariant(item.trx_type)}>{item.trx_type}</Badge></td>
-                      <td className="p-2.5">{item.no_unit_sap || item.vendor_name || item.target_location_code}</td>
-                      <td className="p-2.5 text-right font-mono font-bold text-brand">{formatQty(item.qty_liters)}</td>
-                      <td className="p-2.5">{item.fuelman_name}</td>
-                      <td className="p-2.5"><Badge variant={getStatusBadgeVariant(item.screening_status)}>{item.screening_status}</Badge></td>
+                      <td className="p-2.5 font-mono font-bold">
+                        {item.transaction_code} ({formatDateTime(item.transaction_at).slice(11)})
+                      </td>
+                      <td className="p-2.5">
+                        <Badge variant={getStatusBadgeVariant(item.transaction_type)}>
+                          {TRANSACTION_TYPE_SHORT[item.transaction_type] || item.transaction_type}
+                        </Badge>
+                      </td>
+                      <td className="p-2.5">{getTransactionSubject(item)}</td>
+                      <td className="p-2.5 text-right font-mono font-bold text-brand">{formatQty(item.quantity_liters)}</td>
+                      <td className="p-2.5">{item.operator_name}</td>
+                      <td className="p-2.5">
+                        <Badge variant={getStatusBadgeVariant(item.validation_status)}>{item.validation_status}</Badge>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
           </Surface>
-        </div>
+        </ModalOverlay>
       )}
     </div>
   );

@@ -4,18 +4,15 @@ import {
   Database,
   FileCheck2,
   LayoutDashboard,
-  LogOut,
   Settings,
   Users,
 } from 'lucide-react';
+import { MODULE_BY_SLUG } from '@modules/registry';
 import { Heading, Skeleton, Text } from '@shared/components/atoms';
-import { ErrorBoundary } from '@shared/components/ErrorBoundary';
 import { GlobalSearch } from './components/GlobalSearch';
 import { AdminSidebar, AdminTopbar } from '@shared/components/organisms';
 import { AdminTemplate } from '@shared/components/templates';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ConfirmProvider, useConfirm } from '@shared/context/ConfirmContext';
-import { ToastProvider } from '@shared/context/ToastContext';
 import { usePersistedState } from './hooks/usePersistedState';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import { CandidatesPage } from './pages/CandidatesPage';
@@ -24,7 +21,6 @@ import { LoginPage } from './pages/LoginPage';
 import { MastersPage } from './pages/MastersPage';
 import { MprPage } from './pages/MprPage';
 import { OffersPage } from './pages/OffersPage';
-import { getInitials } from './utils/format';
 
 const PAGE_TITLES = {
   dashboard: {
@@ -54,8 +50,7 @@ const PAGE_TITLES = {
 };
 
 function AuthenticatedShell() {
-  const { user, logout, hasPermission } = useAuth();
-  const confirm = useConfirm();
+  const { hasPermission } = useAuth();
 
   const canDashboard = hasPermission('dashboard:view');
   const canMpr =
@@ -108,16 +103,6 @@ function AuthenticatedShell() {
     setJumpOfferCandidate({ candidateId, nonce: Date.now() });
   };
 
-  const handleLogout = async () => {
-    const ok = await confirm({
-      title: 'Sign Out of Workspace?',
-      message: 'Are you sure you want to sign out of your TalentFlow account?',
-      confirmLabel: 'Sign Out',
-      variant: 'danger',
-    });
-    if (ok) logout();
-  };
-
   const sidebarGroups = useMemo(() => {
     const recItems = [];
     if (canDashboard) recItems.push({ key: 'dashboard', label: 'Recruitment Dashboard', icon: LayoutDashboard });
@@ -128,21 +113,12 @@ function AuthenticatedShell() {
     const sysItems = [];
     if (canMasters) sysItems.push({ key: 'masters', label: 'Sites & Job Levels', icon: Database });
     if (canSettings) sysItems.push({ key: 'settings', label: 'Users & Roles', icon: Settings });
-    sysItems.push({ key: 'logout', label: 'Sign Out', icon: LogOut });
 
     return [
       { title: 'Talent Acquisition', items: recItems },
       { title: 'System & Masters', items: sysItems },
     ];
   }, [canDashboard, canMpr, canCandidates, canOffers, canMasters, canSettings]);
-
-  const handleNavSelect = (key) => {
-    if (key === 'logout') {
-      handleLogout();
-      return;
-    }
-    setActiveTab(key);
-  };
 
   const meta = PAGE_TITLES[activeTab] || PAGE_TITLES.mpr;
   const primaryLabel = hasPermission('cv:upload') ? 'Bulk Upload CVs' : 'New Manpower Request';
@@ -152,17 +128,13 @@ function AuthenticatedShell() {
     <AdminTemplate
       sidebar={
         <AdminSidebar
-          brandName="TalentFlow"
+          brandName={MODULE_BY_SLUG.recruitment.brand}
+          brandIcon={MODULE_BY_SLUG.recruitment.icon}
           groups={sidebarGroups}
           activeKey={activeTab}
-          onSelect={handleNavSelect}
+          onSelect={setActiveTab}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
-          user={{
-            initials: getInitials(user.full_name),
-            name: user.full_name,
-            role: (user.roles || []).map((r) => r.name).join(', ') || 'User',
-          }}
         />
       }
       topbar={

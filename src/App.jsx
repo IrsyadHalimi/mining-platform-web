@@ -5,7 +5,7 @@ import { Skeleton } from '@shared/components/atoms';
 import { ConfirmProvider } from '@shared/context/ConfirmContext';
 import { PlatformAuthProvider, usePlatformAuth } from '@shared/context/PlatformAuthContext';
 import { ToastProvider } from '@shared/context/ToastContext';
-import { PlatformTopBar } from '@shell/PlatformTopBar';
+import { PlatformSidebarRail } from '@shell/PlatformSidebarRail';
 import { PortalHubPage } from '@shell/PortalHubPage';
 import { UnifiedLoginPage } from '@shell/UnifiedLoginPage';
 
@@ -85,9 +85,9 @@ function PlatformRouter() {
   const activeModMeta = MODULE_BY_SLUG[activeSlug];
 
   return (
-    <div className="min-h-screen bg-canvas flex flex-col">
-      <PlatformTopBar activeSlug={activeSlug} onNavigate={navigate} />
-      <div className="flex-1 min-w-0">
+    <div className="min-h-screen bg-canvas flex">
+      <PlatformSidebarRail activeSlug={activeSlug} onNavigate={navigate} />
+      <div className="flex-1 min-w-0 lg:pl-[56px]">
         {ActiveModuleComponent ? (
           <ErrorBoundary key={activeSlug}>
             <Suspense fallback={<ModuleLoadingFallback brand={activeModMeta?.brand} />}>

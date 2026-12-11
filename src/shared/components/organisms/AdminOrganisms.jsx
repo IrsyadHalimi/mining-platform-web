@@ -7,15 +7,14 @@ import {
   BrandLogo,
   NavItem,
   SearchInput,
-  UserProfileCard,
 } from '../molecules';
 
 export function AdminSidebar({
   brandName = 'ClarityBase',
+  brandIcon,
   groups = [],
   activeKey,
   onSelect,
-  user,
   onBrandClick,
   mobileOpen = false,
   onCloseMobile,
@@ -34,6 +33,8 @@ export function AdminSidebar({
     onCloseMobile?.();
   };
 
+  const visibleGroups = groups.filter((group) => group.items && group.items.length > 0);
+
   return (
     <>
       {/* Mobile/Tablet Backdrop */}
@@ -47,39 +48,40 @@ export function AdminSidebar({
 
       <aside
         className={cn(
-          'w-[240px] max-w-[85vw] shrink-0 bg-surface shadow-sidebar px-4 py-6 flex flex-col justify-between overflow-y-auto scrollbar-compact transition-transform duration-200',
-          'fixed inset-y-0 left-0 z-50 lg:sticky lg:top-[44px] lg:h-[calc(100vh-44px)] lg:z-20 lg:translate-x-0',
+          'w-[240px] max-w-[85vw] shrink-0 bg-surface shadow-sidebar px-4 pb-6 pt-0 flex flex-col overflow-hidden transition-transform duration-200',
+          'fixed inset-y-0 left-0 z-50 lg:sticky lg:top-0 lg:h-screen lg:z-20 lg:translate-x-0',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div>
-          <div className="px-3 py-1 flex items-center justify-between gap-2">
-            <BrandLogo
-              name={brandName}
-              onClick={() => {
-                onCloseMobile?.();
-                onBrandClick?.();
-              }}
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onCloseMobile}
-              className="lg:hidden shrink-0"
-              aria-label="Close sidebar"
-            >
-              <Icon as={X} size="sm" />
-            </Button>
-          </div>
+        <div className="h-[68px] shrink-0 px-3 flex items-center justify-between gap-2">
+          <BrandLogo
+            name={brandName}
+            icon={brandIcon}
+            onClick={() => {
+              onCloseMobile?.();
+              onBrandClick?.();
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onCloseMobile}
+            className="lg:hidden shrink-0"
+            aria-label="Close sidebar"
+          >
+            <Icon as={X} size="sm" />
+          </Button>
+        </div>
 
-          {groups.map((group) => (
-            <div key={group.title} className="mt-6">
+        <div className="pt-5 flex-1 min-h-0 overflow-y-auto scrollbar-compact">
+          {visibleGroups.map((group, idx) => (
+            <div key={group.title} className={idx === 0 ? '' : 'mt-6'}>
               <Text
                 as="div"
                 size="sm"
                 weight="semibold"
                 tone="muted"
-                className="uppercase tracking-[0.05em] px-3 mb-2"
+                className="uppercase tracking-[0.05em] px-3 h-[18px] leading-[18px] mb-2 flex items-center"
               >
                 {group.title}
               </Text>
@@ -99,16 +101,6 @@ export function AdminSidebar({
             </div>
           ))}
         </div>
-
-        {user && (
-          <div className="mt-6">
-            <UserProfileCard
-              initials={user.initials}
-              name={user.name}
-              role={user.role}
-            />
-          </div>
-        )}
       </aside>
     </>
   );
@@ -126,7 +118,7 @@ export function AdminTopbar({
   onOpenMobileMenu,
 }) {
   return (
-    <header className="h-[68px] bg-surface shadow-xs px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 sticky top-[44px] z-30">
+    <header className="h-[68px] bg-surface shadow-xs px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 sticky top-0 z-30">
       <div className="flex items-center gap-3 flex-1 min-w-0">
         {onOpenMobileMenu && (
           <Button

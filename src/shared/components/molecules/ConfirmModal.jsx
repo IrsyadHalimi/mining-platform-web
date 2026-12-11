@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { Button, Heading, Icon, Surface, Text } from '../atoms';
 
@@ -50,9 +51,9 @@ export function ConfirmModal({
 
   const cfg = VARIANT_CONFIG[variant] || VARIANT_CONFIG.primary;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-ink/40"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
@@ -101,6 +102,7 @@ export function ConfirmModal({
           </div>
         </div>
       </Surface>
-    </div>
+    </div>,
+    document.body
   );
 }

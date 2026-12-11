@@ -8,8 +8,8 @@ import { useToast } from '@shared/context/ToastContext';
 export function LoginPage() {
   const { login } = useAuth();
   const toast = useToast();
-  const [email, setEmail] = useState('admin@mining.co.id');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -25,23 +25,28 @@ export function LoginPage() {
     }
   };
 
-  const quickFill = (targetEmail) => {
-    setEmail(targetEmail);
-    setPassword('password123');
-  };
-
   return (
-    <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
-      <Surface elevation="md" className="w-full max-w-[460px] p-6 sm:p-8 flex flex-col gap-6">
-        <div className="w-full h-[3px] bg-sky -mt-6 sm:-mt-8 mb-1" />
+    <div className="min-h-screen login-bg-symmetrical relative overflow-hidden flex items-center justify-center p-4">
+      {/* Symmetrical geometric framing accents */}
+      <div className="pointer-events-none fixed inset-0">
+        <div className="absolute top-0 inset-x-0 h-[3px] bg-brand" />
+        <div className="absolute bottom-0 inset-x-0 h-[3px] bg-brand" />
+        <div className="hidden sm:block absolute top-10 left-10 w-24 h-24 bg-sky-soft/70" />
+        <div className="hidden sm:block absolute top-10 right-10 w-24 h-24 bg-sky-soft/70" />
+        <div className="hidden sm:block absolute bottom-10 left-10 w-24 h-24 bg-sky-soft/70" />
+        <div className="hidden sm:block absolute bottom-10 right-10 w-24 h-24 bg-sky-soft/70" />
+      </div>
 
-        <div className="flex flex-col gap-2">
+      <Surface elevation="md" className="relative z-10 w-full max-w-[420px] p-6 sm:p-8 flex flex-col gap-6">
+        <div className="w-full h-[3px] bg-sky -mt-6 sm:-mt-8" />
+
+        <div className="flex flex-col items-center text-center gap-2 pt-1">
           <BrandLogo name="FuelFlow" icon={Fuel} />
           <Heading as="h1" size="lg" className="mt-2">
-            Sign In to FIMCS Fuel Workspace
+            Sign In
           </Heading>
           <Text size="sm" tone="muted">
-            Mining Fuel Management System — KPI Summary, Fuel Transactions, Multi-Station Reports &amp; AI Meter OCR
+            Enter your account credentials to continue
           </Text>
         </div>
 
@@ -52,7 +57,8 @@ export function LoginPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@mining.co.id"
+              placeholder="name@company.com"
+              autoComplete="email"
               leftIcon={<Icon as={Mail} size="sm" />}
               required
             />
@@ -64,38 +70,17 @@ export function LoginPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
+              placeholder="Enter your password"
+              autoComplete="current-password"
               leftIcon={<Icon as={Lock} size="sm" />}
               required
             />
           </FormField>
 
-          <Button type="submit" variant="primary" fullWidth disabled={submitting} className="mt-2">
+          <Button type="submit" variant="primary" fullWidth disabled={submitting} className="mt-1">
             {submitting ? 'Signing in...' : 'Sign In'}
           </Button>
         </form>
-
-        <div className="bg-sky-tint p-3.5 text-[12px] text-ink-secondary leading-[1.6] flex flex-col gap-1.5">
-          <div className="font-bold text-brand">Demo Accounts (Password: password123)</div>
-          <div className="flex flex-wrap gap-1.5 mt-0.5">
-            {[
-              { label: 'Admin / Supt', email: 'admin@mining.co.id' },
-              { label: 'Fuel Validator', email: 'validator.fuel@mining.co.id' },
-              { label: 'Fuelman (PIT50L)', email: 'fuelman1@mining.co.id' },
-              { label: 'Supervisor Ops', email: 'superior.ops@mining.co.id' },
-            ].map((acc) => (
-              <button
-                key={acc.email}
-                type="button"
-                onClick={() => quickFill(acc.email)}
-                className="bg-surface shadow-xs px-2.5 py-1 text-[12px] font-bold text-brand hover:bg-sky-soft cursor-pointer"
-              >
-                {acc.label}
-              </button>
-            ))}
-          </div>
-          <div className="text-ink-muted mt-0.5">SSO enabled via Mining Operations Platform Gateway.</div>
-        </div>
       </Surface>
     </div>
   );

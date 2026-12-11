@@ -27,7 +27,7 @@ import {
   Textarea,
   TimeInput,
 } from '@shared/components/atoms';
-import { FormField, Pagination, PhotoUploadField, SearchInput, SearchableSelect } from '@shared/components/molecules';
+import { FormField, ModalOverlay, Pagination, PhotoUploadField, SearchInput, SearchableSelect } from '@shared/components/molecules';
 import { DataTable } from '@shared/components/organisms';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '@shared/context/ConfirmContext';
@@ -1146,14 +1146,8 @@ export function HazardsPage({ initialSearch = '', searchNonce = 0, openCreateNon
 
       {/* Fullscreen Image Lightbox */}
       {lightboxUrl && (
-        <div
-          onClick={() => setLightboxUrl('')}
-          className="fixed inset-0 z-50 bg-ink/85 flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-surface p-2 max-w-[90vw] max-h-[90vh] flex flex-col gap-2 shadow-lg"
-          >
+        <ModalOverlay onClose={() => setLightboxUrl('')} overlayClassName="bg-ink/85">
+          <div className="bg-surface p-2 max-w-[90vw] max-h-[90vh] flex flex-col gap-2 shadow-lg">
             <div className="flex justify-end">
               <Button variant="ghost" size="sm" leftIcon={<Icon as={X} size={14} />} onClick={() => setLightboxUrl('')}>
                 Close
@@ -1165,7 +1159,7 @@ export function HazardsPage({ initialSearch = '', searchNonce = 0, openCreateNon
               className="max-w-[85vw] max-h-[78vh] object-contain bg-canvas"
             />
           </div>
-        </div>
+        </ModalOverlay>
       )}
     </div>
   );

@@ -4,18 +4,15 @@ import {
   Car,
   Database,
   LayoutDashboard,
-  LogOut,
   Settings,
   Utensils,
 } from 'lucide-react';
+import { MODULE_BY_SLUG } from '@modules/registry';
 import { Heading, Skeleton, Text } from '@shared/components/atoms';
-import { ErrorBoundary } from '@shared/components/ErrorBoundary';
 import { GlobalSearch } from './components/GlobalSearch';
 import { AdminSidebar, AdminTopbar } from '@shared/components/organisms';
 import { AdminTemplate } from '@shared/components/templates';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ConfirmProvider, useConfirm } from '@shared/context/ConfirmContext';
-import { ToastProvider } from '@shared/context/ToastContext';
 import { usePersistedState } from './hooks/usePersistedState';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import { CateringPage } from './pages/CateringPage';
@@ -24,7 +21,6 @@ import { LoginPage } from './pages/LoginPage';
 import { MastersPage } from './pages/MastersPage';
 import { MessPage } from './pages/MessPage';
 import { VehiclesPage } from './pages/VehiclesPage';
-import { getInitials } from './utils/format';
 
 const PAGE_TITLES = {
   dashboard: {
@@ -54,8 +50,7 @@ const PAGE_TITLES = {
 };
 
 function AuthenticatedShell() {
-  const { user, logout, hasPermission } = useAuth();
-  const confirm = useConfirm();
+  const { hasPermission } = useAuth();
 
   const canDashboard = hasPermission('dashboard:view');
   const canMess = hasPermission('mess:book') || hasPermission('mess:view_all') || hasPermission('mess:manage');
@@ -91,16 +86,6 @@ function AuthenticatedShell() {
     setJumpSearch({ tab: targetTab, term: searchTerm, nonce: Date.now() });
   };
 
-  const handleLogout = async () => {
-    const ok = await confirm({
-      title: 'Sign Out of Workspace?',
-      message: 'Are you sure you want to sign out of your CampFlow account?',
-      confirmLabel: 'Sign Out',
-      variant: 'danger',
-    });
-    if (ok) logout();
-  };
-
   const sidebarGroups = useMemo(() => {
     const opsItems = [];
     if (canDashboard) opsItems.push({ key: 'dashboard', label: 'Camp Dashboard', icon: LayoutDashboard });
@@ -111,7 +96,6 @@ function AuthenticatedShell() {
     const sysItems = [];
     if (canMasters) sysItems.push({ key: 'masters', label: 'Rooms & LV Fleet', icon: Database });
     if (canSettings) sysItems.push({ key: 'settings', label: 'Users & Roles', icon: Settings });
-    sysItems.push({ key: 'logout', label: 'Sign Out', icon: LogOut });
 
     return [
       { title: 'Camp & Site Services', items: opsItems },
@@ -119,31 +103,19 @@ function AuthenticatedShell() {
     ];
   }, [canDashboard, canMess, canCatering, canVehicles, canMasters, canSettings]);
 
-  const handleNavSelect = (key) => {
-    if (key === 'logout') {
-      handleLogout();
-      return;
-    }
-    setActiveTab(key);
-  };
-
   const meta = PAGE_TITLES[activeTab] || PAGE_TITLES.mess;
 
   return (
     <AdminTemplate
       sidebar={
         <AdminSidebar
-          brandName="CampFlow"
+          brandName={MODULE_BY_SLUG.camp.brand}
+          brandIcon={MODULE_BY_SLUG.camp.icon}
           groups={sidebarGroups}
           activeKey={activeTab}
-          onSelect={handleNavSelect}
+          onSelect={setActiveTab}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
-          user={{
-            initials: getInitials(user.full_name),
-            name: user.full_name,
-            role: (user.roles || []).map((r) => r.name).join(', ') || 'Employee',
-          }}
         />
       }
       topbar={

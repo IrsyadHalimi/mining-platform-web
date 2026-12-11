@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  ClipboardCheck,
   Database,
   HeartPulse,
   HelpCircle,
   LayoutDashboard,
-  LogOut,
   Settings,
 } from 'lucide-react';
+import { MODULE_BY_SLUG } from '@modules/registry';
 import { Heading, Skeleton, Text } from '@shared/components/atoms';
-import { ErrorBoundary } from '@shared/components/ErrorBoundary';
 import { GlobalSearch } from './components/GlobalSearch';
 import { AdminSidebar, AdminTopbar } from '@shared/components/organisms';
 import { AdminTemplate } from '@shared/components/templates';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ConfirmProvider, useConfirm } from '@shared/context/ConfirmContext';
-import { ToastProvider } from '@shared/context/ToastContext';
 import { usePersistedState } from './hooks/usePersistedState';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import { DailyCheckPage } from './pages/DailyCheckPage';
@@ -25,7 +21,6 @@ import { LoginPage } from './pages/LoginPage';
 import { MasterQuestionsPage } from './pages/MasterQuestionsPage';
 import { MastersPage } from './pages/MastersPage';
 import { MonitoringPage } from './pages/MonitoringPage';
-import { getInitials } from './utils/format';
 
 const PAGE_TITLES = {
   dashboard: {
@@ -55,8 +50,7 @@ const PAGE_TITLES = {
 };
 
 function AuthenticatedShell() {
-  const { user, logout, hasPermission } = useAuth();
-  const confirm = useConfirm();
+  const { hasPermission } = useAuth();
 
   const canDashboard = hasPermission('dashboard:view') || hasPermission('ftw:view_team') || hasPermission('ftw:view_all');
   const canDailyCheck = hasPermission('ftw:submit');
@@ -90,16 +84,6 @@ function AuthenticatedShell() {
     setJumpSearch({ tab: targetTab, term: searchTerm, nonce: Date.now() });
   };
 
-  const handleLogout = async () => {
-    const ok = await confirm({
-      title: 'Sign Out of SafeFit?',
-      message: 'Are you sure you want to sign out of your Fit-To-Work account?',
-      confirmLabel: 'Sign Out',
-      variant: 'danger',
-    });
-    if (ok) logout();
-  };
-
   const sidebarGroups = useMemo(() => {
     const opsItems = [];
     if (canDashboard) opsItems.push({ key: 'dashboard', label: 'HSE Dashboard', icon: LayoutDashboard });
@@ -110,7 +94,6 @@ function AuthenticatedShell() {
     if (canMasterQ) sysItems.push({ key: 'questions', label: 'Master Q&A Bank', icon: HelpCircle });
     if (canMasters) sysItems.push({ key: 'masters', label: 'Sites & Departments', icon: Database });
     if (canSettings) sysItems.push({ key: 'settings', label: 'Users & Roles', icon: Settings });
-    sysItems.push({ key: 'logout', label: 'Sign Out', icon: LogOut });
 
     return [
       { title: 'Fit-To-Work Operations', items: opsItems },
@@ -118,32 +101,19 @@ function AuthenticatedShell() {
     ];
   }, [canDashboard, canDailyCheck, canMonitoring, canMasterQ, canMasters, canSettings]);
 
-  const handleNavSelect = (key) => {
-    if (key === 'logout') {
-      handleLogout();
-      return;
-    }
-    setActiveTab(key);
-  };
-
   const meta = PAGE_TITLES[activeTab] || PAGE_TITLES.daily_check;
 
   return (
     <AdminTemplate
       sidebar={
         <AdminSidebar
-          brandName="SafeFit"
-          brandIcon={ClipboardCheck}
+          brandName={MODULE_BY_SLUG.ftw.brand}
+          brandIcon={MODULE_BY_SLUG.ftw.icon}
           groups={sidebarGroups}
           activeKey={activeTab}
-          onSelect={handleNavSelect}
+          onSelect={setActiveTab}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
-          user={{
-            initials: getInitials(user.full_name),
-            name: user.full_name,
-            role: (user.roles || []).map((r) => r.name).join(', ') || 'Employee',
-          }}
         />
       }
       topbar={

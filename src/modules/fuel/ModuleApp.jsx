@@ -4,17 +4,14 @@ import {
   FileSpreadsheet,
   Fuel,
   LayoutDashboard,
-  LogOut,
   Settings,
 } from 'lucide-react';
+import { MODULE_BY_SLUG } from '@modules/registry';
 import { Heading, Skeleton, Text } from '@shared/components/atoms';
 import { GlobalSearch } from './components/GlobalSearch';
 import { AdminSidebar, AdminTopbar } from '@shared/components/organisms';
 import { AdminTemplate } from '@shared/components/templates';
-import { ErrorBoundary } from '@shared/components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ConfirmProvider, useConfirm } from '@shared/context/ConfirmContext';
-import { ToastProvider } from '@shared/context/ToastContext';
 import { usePersistedState } from './hooks/usePersistedState';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import { KpiSummaryPage } from './pages/KpiSummaryPage';
@@ -22,7 +19,6 @@ import { LoginPage } from './pages/LoginPage';
 import { MastersPage } from './pages/MastersPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
-import { getInitials } from './utils/format';
 
 const PAGE_TITLES = {
   kpi: {
@@ -31,15 +27,15 @@ const PAGE_TITLES = {
   },
   transactions: {
     title: 'Fuel Transactions & AI Meter Screening',
-    subtitle: 'Record OFI, GRV, TFI & TFO fuel movements with embedded YOLOv8 + CRNN Flowmeter & HM OCR validation',
+    subtitle: 'Record ISSUE, RECEIPT, TRANSFER & ADJUSTMENT movements with immutable stock ledger and YOLOv8 + CRNN OCR validation',
   },
   reports: {
     title: 'FIMCS Fuel Management Reports',
-    subtitle: 'Multi-station daily balance matrix, unit consumption, station distribution, GR receipts, anomaly audit & CSV exports',
+    subtitle: 'Multi-station daily balance matrix, unit & model consumption, station distribution, vendor receipts, anomaly audit & CSV exports',
   },
   masters: {
     title: 'Fuel Master Data',
-    subtitle: 'Manage storage tanks, mobile fuel bowsers, fleet units, fuel rate budgets & physical stock take cutoffs',
+    subtitle: 'Manage storage tanks, equipment models & units, approved vendors & physical tank stock takes',
   },
   settings: {
     title: 'Roles, Permissions & Operators',
@@ -48,8 +44,7 @@ const PAGE_TITLES = {
 };
 
 function AuthenticatedShell() {
-  const { user, logout, hasPermission } = useAuth();
-  const confirm = useConfirm();
+  const { hasPermission } = useAuth();
 
   const canKpi = hasPermission('dashboard:view');
   const canFuel = hasPermission('fuel:view');
@@ -87,16 +82,6 @@ function AuthenticatedShell() {
     setJumpSearch({ tab: targetTab, term: searchTerm, nonce: Date.now() });
   };
 
-  const handleLogout = async () => {
-    const ok = await confirm({
-      title: 'Sign Out of FuelFlow?',
-      message: 'Are you sure you want to sign out of your FuelFlow FIMCS workspace?',
-      confirmLabel: 'Sign Out',
-      variant: 'danger',
-    });
-    if (ok) logout();
-  };
-
   const sidebarGroups = useMemo(() => {
     const opsItems = [];
     if (canKpi) opsItems.push({ key: 'kpi', label: 'KPI Summary', icon: LayoutDashboard });
@@ -106,21 +91,12 @@ function AuthenticatedShell() {
     const sysItems = [];
     if (canMasters) sysItems.push({ key: 'masters', label: 'Master Data', icon: Database });
     if (canSettings) sysItems.push({ key: 'settings', label: 'Roles & Operators', icon: Settings });
-    sysItems.push({ key: 'logout', label: 'Sign Out', icon: LogOut });
 
     return [
       { title: 'FIMCS Fuel Operations', items: opsItems },
       { title: 'System & Masters', items: sysItems },
     ];
   }, [canKpi, canFuel, canReports, canMasters, canSettings]);
-
-  const handleNavSelect = (key) => {
-    if (key === 'logout') {
-      handleLogout();
-      return;
-    }
-    setActiveTab(key);
-  };
 
   const primaryAction = hasPermission('fuel:create')
     ? { label: 'New Fuel Trx', target: 'transactions' }
@@ -132,17 +108,13 @@ function AuthenticatedShell() {
     <AdminTemplate
       sidebar={
         <AdminSidebar
-          brandName="FuelFlow"
+          brandName={MODULE_BY_SLUG.fuel.brand}
+          brandIcon={MODULE_BY_SLUG.fuel.icon}
           groups={sidebarGroups}
           activeKey={activeTab}
-          onSelect={handleNavSelect}
+          onSelect={setActiveTab}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
-          user={{
-            initials: getInitials(user.full_name),
-            name: user.full_name,
-            role: (user.roles || []).map((r) => r.name).join(', ') || 'Operator',
-          }}
         />
       }
       topbar={

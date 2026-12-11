@@ -22,7 +22,7 @@ const URGENCY_STYLES = {
   SAFE: {
     label: 'Long Stay (>= 6 Days)',
     short: 'Safe',
-    fill: '#0EA5E9',
+    fill: '#2196F3',
     bgClass: 'bg-sky text-surface',
     softClass: 'bg-sky-soft text-brand',
   },
@@ -233,7 +233,7 @@ export function ActiveLeavesMapOrganism({ filters = {} }) {
             ))}
 
             {/* Clean Geometric Indonesia Archipelago Silhouettes */}
-            <g fill="#E0F2FE" stroke="#BAE6FD" strokeWidth="1.5">
+            <g fill="#E3F2FD" stroke="#90CAF9" strokeWidth="1.5">
               <polygon points="40,60 95,95 160,185 185,235 155,245 100,175 30,90" />
               <polygon points="195,245 275,255 370,275 365,292 270,276 190,262" />
               <polygon points="382,278 445,282 545,292 540,304 440,294 380,290" />

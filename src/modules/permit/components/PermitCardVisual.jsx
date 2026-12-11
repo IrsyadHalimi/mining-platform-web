@@ -70,8 +70,8 @@ export function PermitCardVisual({ card, template, side = 'both' }) {
   const tpl = template || card?.template || {};
   const orientation = (tpl.orientation || 'PORTRAIT').toUpperCase();
   const isLandscape = orientation === 'LANDSCAPE';
-  const primary = tpl.primary_color || '#1E3A8A';
-  const accent = tpl.accent_color || '#0284C7';
+  const primary = tpl.primary_color || '#0D47A1';
+  const accent = tpl.accent_color || '#2196F3';
   const badgeLabel = tpl.badge_label || (card?.card_type || 'MINE PERMIT').replace('_', ' ');
   const companyTitle = tpl.company_title || 'PT MINING OPERATIONS INDONESIA';
   const companySubtitle = tpl.company_subtitle || 'Health, Safety & Environment (HSE)';
@@ -105,7 +105,7 @@ export function PermitCardVisual({ card, template, side = 'both' }) {
   ) : (
     <div
       className="w-full h-full flex items-center justify-center font-extrabold text-[26px]"
-      style={{ backgroundColor: '#E0F2FE', color: primary }}
+      style={{ backgroundColor: '#E3F2FD', color: primary }}
     >
       {getInitials(holderName)}
     </div>
@@ -151,7 +151,7 @@ export function PermitCardVisual({ card, template, side = 'both' }) {
               </div>
               <span
                 className="px-2 py-0.5 text-[9px] font-extrabold uppercase"
-                style={{ backgroundColor: '#EFF6FF', color: primary }}
+                style={{ backgroundColor: '#F2F9FE', color: primary }}
               >
                 {status}
               </span>
@@ -259,7 +259,7 @@ export function PermitCardVisual({ card, template, side = 'both' }) {
                   <span
                     key={z}
                     className="px-1.5 py-0.5 text-[8px] font-extrabold"
-                    style={{ backgroundColor: '#E0F2FE', color: primary }}
+                    style={{ backgroundColor: '#E3F2FD', color: primary }}
                   >
                     {z}
                   </span>
