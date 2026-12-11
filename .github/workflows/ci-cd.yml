@@ -1,0 +1,58 @@
+name: CI/CD — Mining Platform Unified Web Monolith (mining-platform-web)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-web:
+    name: Build Unified Web Monolith (Portal + All 8 Modules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install & build production SPA bundle
+        env:
+          VITE_BASE_PATH: "/"
+          VITE_GATEWAY_URL: ""
+        run: |
+          npm ci
+          npm run build
+
+  deploy-oci:
+    name: Deploy Unified Web Monolith to Oracle Cloud
+    needs: [ci-web]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy mining-platform-web via SSH
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_PORT: ${{ secrets.OCI_PORT }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          if [ -z "$OCI_HOST" ] || [ -z "$OCI_SSH_KEY" ]; then
+            echo "::notice::Skipping OCI CD deploy because OCI_HOST or OCI_SSH_KEY secret is not configured yet."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$OCI_SSH_KEY" > ~/.ssh/oci_deploy
+          chmod 600 ~/.ssh/oci_deploy
+          ssh -i ~/.ssh/oci_deploy \
+            -p "${OCI_PORT:-22}" \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            "${OCI_USER:-ubuntu}@${OCI_HOST}" \
+            "bash /opt/mining-platform/mining-platform-gateway/deploy/oracle-cloud/deploy-web.sh"
